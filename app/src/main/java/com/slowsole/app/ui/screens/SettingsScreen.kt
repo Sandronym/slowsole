@@ -3,6 +3,8 @@ package com.slowsole.app.ui.screens
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.slowsole.app.audio.AlertSoundCatalog
+import com.slowsole.app.audio.SoundUrgency
 import com.slowsole.app.data.settings.AudioOutputMode
 import com.slowsole.app.data.settings.ThemeMode
 import com.slowsole.app.data.settings.UserSettings
@@ -53,6 +56,7 @@ import com.slowsole.app.ui.theme.SlowSoleRed
 import com.slowsole.app.voice.VoskModelState
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     settings: UserSettings,
@@ -97,9 +101,15 @@ fun SettingsScreen(
 
         // 1. Theme (Dark Mode Default + Light Mode)
         SettingsCard("Design & Darstellung") {
-            Row(
+            Text(
+                text = "Farbschema",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 ThemeMode.entries.forEach { mode ->
                     FilterChip(
@@ -206,20 +216,26 @@ fun SettingsScreen(
         }
 
         // 5. 12 Distinct Built-In Warning Sounds & German TTS Announcements (Separate for Stage 1 & Stage 2)
-        SettingsCard("Warntöne & Sprachansagen (12 Optionen)") {
-            Row(
+        SettingsCard("Warntöne & Sprachansagen") {
+            Text(
+                text = "12 Optionen – getrennt für beide Stufen wählbar, Lautsprecher-Symbol zum Probehören.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 FilterChip(
                     selected = activeSoundStageTab == 1,
                     onClick = { activeSoundStageTab = 1 },
-                    label = { Text("Stufe 1: Allgemein (>10%)") }
+                    label = { Text("Stufe 1 (Allgemein)") }
                 )
                 FilterChip(
                     selected = activeSoundStageTab == 2,
                     onClick = { activeSoundStageTab = 2 },
-                    label = { Text("Stufe 2: Radar (≤500m)") }
+                    label = { Text("Stufe 2 (Radar)") }
                 )
             }
 
@@ -243,7 +259,7 @@ fun SettingsScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(option.titleDe, fontWeight = FontWeight.SemiBold)
                         Text(
-                            text = "${option.urgency.displayNameDe} · ${option.descriptionDe}",
+                            text = "${option.urgency.shortLabelDe()} · ${option.descriptionDe}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -265,11 +281,15 @@ fun SettingsScreen(
             )
 
             Text(
-                text = "Standard-Blitzer-Typ (wenn nicht angesagt):",
+                text = "Standard-Typ, wenn nicht angesagt:",
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
                 FilterChip(
                     selected = settings.defaultReportedRadarType == RadarType.MOBILE,
                     onClick = { onSetDefaultRadarType(RadarType.MOBILE) },
@@ -363,6 +383,13 @@ fun SettingsScreen(
             }
         }
     }
+}
+
+private fun SoundUrgency.shortLabelDe(): String = when (this) {
+    SoundUrgency.SUBTLE -> "Dezent"
+    SoundUrgency.MODERATE -> "Hinweis"
+    SoundUrgency.URGENT -> "Radar-Alarm"
+    SoundUrgency.VOICE -> "Sprachansage"
 }
 
 @Composable

@@ -19,7 +19,7 @@ import org.json.JSONObject
 private val Context.slowSoleDataStore by preferencesDataStore(name = "slowsole_settings")
 
 enum class ThemeMode(val displayNameDe: String) {
-    DARK("Dunkel (Standard)"),
+    DARK("Dunkel"),
     LIGHT("Hell"),
     SYSTEM("System")
 }

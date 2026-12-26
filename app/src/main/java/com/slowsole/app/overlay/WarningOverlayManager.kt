@@ -10,10 +10,12 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.slowsole.app.domain.model.WarningEvaluation
@@ -31,7 +33,8 @@ class WarningOverlayManager(private val context: Context) {
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    private var rootView: LinearLayout? = null
+    private var rootView: FrameLayout? = null
+    private var cardView: LinearLayout? = null
     private var signTextView: TextView? = null
     private var signBadgeContainer: LinearLayout? = null
     private var titleTextView: TextView? = null
@@ -68,7 +71,7 @@ class WarningOverlayManager(private val context: Context) {
         if (rootView == null) {
             createAndAttachView()
         }
-        val root = rootView ?: return
+        val card = cardView ?: return
         val isRadar = evaluation.level == WarningLevel.RADAR_ALERT
 
         // Background card styling
@@ -80,7 +83,7 @@ class WarningOverlayManager(private val context: Context) {
                 if (isRadar) Color.parseColor("#FFEF4444") else Color.parseColor("#FFF59E0B")
             )
         }
-        root.background = cardBg
+        card.background = cardBg
 
         // Circular EU speed limit sign
         val signBg = GradientDrawable().apply {
@@ -100,7 +103,7 @@ class WarningOverlayManager(private val context: Context) {
             val typeLabel = radar?.camera?.type?.displayNameDe ?: "Radar"
             titleTextView?.text = "RADAR • ${distM} m"
             titleTextView?.setTextColor(Color.WHITE)
-            subtitleTextView?.text = "$typeLabel (+${evaluation.overspeedPercent.roundToInt()} % über Limit)"
+            subtitleTextView?.text = "$typeLabel · +${evaluation.overspeedPercent.roundToInt()} %"
             subtitleTextView?.setTextColor(Color.parseColor("#FEE2E2"))
         } else {
             titleTextView?.text = "TEMPOLIMIT"
@@ -111,7 +114,7 @@ class WarningOverlayManager(private val context: Context) {
 
         if (currentRenderedLevel != evaluation.level || blinkAnimator == null) {
             currentRenderedLevel = evaluation.level
-            startBlinkAnimation(root, isRadar)
+            startBlinkAnimation(card, isRadar)
         }
     }
 
@@ -119,7 +122,7 @@ class WarningOverlayManager(private val context: Context) {
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(10), dp(18), dp(10))
+            setPadding(dp(14), dp(10), dp(16), dp(10))
             elevation = dp(12).toFloat()
             setOnClickListener {
                 dismissedUntilMs = System.currentTimeMillis() + 8_000L
@@ -129,13 +132,13 @@ class WarningOverlayManager(private val context: Context) {
 
         val signCircle = LinearLayout(context).apply {
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(56), dp(56)).apply {
-                marginEnd = dp(14)
+            layoutParams = LinearLayout.LayoutParams(dp(52), dp(52)).apply {
+                marginEnd = dp(12)
             }
         }
         val signLabel = TextView(context).apply {
             setTextColor(Color.parseColor("#111827"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
         }
@@ -144,34 +147,51 @@ class WarningOverlayManager(private val context: Context) {
         val textColumn = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
+                0,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+                1f
             ).apply {
-                marginEnd = dp(14)
+                marginEnd = dp(10)
             }
         }
         val titleTv = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         }
         val subTv = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
         }
         textColumn.addView(titleTv)
         textColumn.addView(subTv)
 
         val speedTv = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.END
+            maxLines = 1
         }
 
         container.addView(signCircle)
         container.addView(textColumn)
         container.addView(speedTv)
 
+        val wrapper = FrameLayout(context).apply {
+            setPadding(dp(12), 0, dp(12), 0)
+            addView(
+                container,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -184,8 +204,9 @@ class WarningOverlayManager(private val context: Context) {
         }
 
         runCatching {
-            windowManager.addView(container, params)
-            rootView = container
+            windowManager.addView(wrapper, params)
+            rootView = wrapper
+            cardView = container
             signBadgeContainer = signCircle
             signTextView = signLabel
             titleTextView = titleTv
@@ -217,6 +238,7 @@ class WarningOverlayManager(private val context: Context) {
             runCatching { windowManager.removeView(view) }
         }
         rootView = null
+        cardView = null
         signBadgeContainer = null
         signTextView = null
         titleTextView = null

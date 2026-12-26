@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -99,12 +100,12 @@ fun DemoScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(
-            text = "Virtuelle Teststrecke (ohne Auto)",
+            text = "Teststrecke",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "6,2 km Rundkurs mit 50/70/100/80/50-Zonen, festen & mobilen Radaren sowie echter Warn-, Overlay- & Sprach-Pipeline.",
+            text = "6,2-km-Rundkurs mit 50/70/100/80/50-Zonen und festen & mobilen Radaren – testet Warnungen, Overlay, Ton und Sprache ohne Auto.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -127,11 +128,16 @@ fun DemoScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    ) {
                         Text(
                             text = "${demoState.currentSpeedKmh.roundToInt()} km/h",
                             fontSize = 36.sp,
                             fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
                             color = when (demoState.warningLevel) {
                                 WarningLevel.RADAR_ALERT -> SlowSoleRed
                                 WarningLevel.GENERAL_OVERSPEED -> SlowSoleAmber
@@ -173,7 +179,7 @@ fun DemoScreen(
                 )
                 demoState.nearestRadar?.let { match ->
                     Text(
-                        text = "Nächstes Radar voraus: ${match.camera.label ?: match.camera.type.displayNameDe} in ${match.distanceMeters.roundToInt()} m (Limit ${match.camera.speedLimitKmh ?: "?"})",
+                        text = "Nächstes Radar: ${match.camera.label ?: match.camera.type.displayNameDe} in ${match.distanceMeters.roundToInt()} m · Limit ${match.camera.speedLimitKmh ?: "?"}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -206,10 +212,13 @@ fun DemoScreen(
             FilledTonalButton(onClick = onRewind300m) {
                 Icon(Icons.Default.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("-300 m")
+                Text("-300 m", maxLines = 1)
             }
-            OutlinedButton(onClick = onReset) {
-                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+            OutlinedButton(
+                onClick = onReset,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Icon(Icons.Default.Refresh, contentDescription = "Teststrecke zurücksetzen", modifier = Modifier.size(18.dp))
             }
         }
 
@@ -245,14 +254,16 @@ fun DemoScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "Manuelles Tempo: ${demoState.manualSpeedKmh.roundToInt()} km/h",
+                        "Tempo: ${demoState.manualSpeedKmh.roundToInt()} km/h",
                         style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f)
                     )
                     Text(
                         "Limit: ${demoState.currentSpeedLimitKmh} km/h",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
                     )
                 }
                 Slider(
@@ -302,12 +313,12 @@ fun DemoScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Neues Radar auf Teststrecke melden (${demoState.userAddedRadarCount} hinzugefügt)",
+                    text = "Radar auf Teststrecke melden",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Teste „Hey Radar“ direkt am Schreibtisch – danach „-300 m“ tippen und erneut vorbeifahren!",
+                    text = "„Hey Radar“ testen – danach „-300 m“ tippen und erneut vorbeifahren. (${demoState.userAddedRadarCount} hinzugefügt)",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -317,21 +328,24 @@ fun DemoScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val standbyActive = voiceState.stage == VoiceStage.STANDBY_OFFLINE_WAKEWORD
+                    val voiceButtonPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                     FilledTonalButton(
                         onClick = { if (standbyActive) onStopVoiceStandby() else onStartDemoVoiceStandby() },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        contentPadding = voiceButtonPadding
                     ) {
                         Icon(Icons.Default.Hearing, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (standbyActive) "Standby aus" else "„Hey Radar“ an")
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (standbyActive) "Hey Radar aus" else "Hey Radar an", maxLines = 1)
                     }
                     Button(
                         onClick = onTriggerDemoMicOnce,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        contentPadding = voiceButtonPadding
                     ) {
                         Icon(Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Einsprechen")
+                        Spacer(Modifier.width(4.dp))
+                        Text("Einsprechen", maxLines = 1)
                     }
                 }
 
@@ -345,7 +359,7 @@ fun DemoScreen(
                     value = commandText,
                     onValueChange = { commandText = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Sprachbefehl simulieren (Text)") },
+                    label = { Text("Sprachbefehl (Text)") },
                     maxLines = 3
                 )
 
@@ -379,7 +393,7 @@ fun DemoScreen(
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Test-Befehl ausführen & Radar eintragen")
+                    Text("Befehl ausführen", maxLines = 1)
                 }
             }
         }

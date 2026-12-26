@@ -2,6 +2,9 @@ package com.slowsole.app.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.slowsole.app.data.db.TileCacheEntity
 import com.slowsole.app.data.osm.OsmNoteSubmissionClient
@@ -54,7 +58,6 @@ import com.slowsole.app.ui.theme.SlowSoleCyan
 import com.slowsole.app.ui.theme.SlowSoleGreen
 import com.slowsole.app.ui.theme.SlowSoleRed
 import com.slowsole.app.ui.util.PermissionAndSystemHelper
-import java.util.Locale
 
 private enum class RadarFilter(val labelDe: String) {
     ALL("Alle"),
@@ -63,6 +66,7 @@ private enum class RadarFilter(val labelDe: String) {
     PENDING_OSM("OSM offen")
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RadarListScreen(
     cameras: List<RadarCamera>,
@@ -98,25 +102,32 @@ fun RadarListScreen(
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 4.dp)
+                ) {
                     Text(
-                        text = "Radar-Datenbank & OSM",
+                        text = "Radare & OSM",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "${cameras.size} aktive Einträge · ${cachedTiles.size} Kacheln (15×15 km) im Cache",
+                        text = "${cameras.size} Einträge · ${cachedTiles.size} Kacheln im Cache",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Button(onClick = { showAddDialog = true }) {
+                Button(
+                    onClick = { showAddDialog = true },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Melden")
+                    Text("Melden", maxLines = 1)
                 }
             }
         }
@@ -132,24 +143,27 @@ fun RadarListScreen(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("OpenStreetMap Kachel-Cache (15×15 km)", fontWeight = FontWeight.Bold)
+                    Text("OSM-Kacheln (15×15 km)", fontWeight = FontWeight.Bold)
                     Text(
                         text = osmCacheStatus.lastSyncMessage,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = onRefreshOsmNow,
                             enabled = !osmCacheStatus.isFetching,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (osmCacheStatus.isFetching) "Lädt..." else "Umgebung laden")
+                            Text(if (osmCacheStatus.isFetching) "Lädt…" else "Umgebung aus OSM laden", maxLines = 1)
                         }
-                        OutlinedButton(onClick = onClearOsmCache) {
-                            Text("Cache leeren")
+                        OutlinedButton(
+                            onClick = onClearOsmCache,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Cache leeren", maxLines = 1)
                         }
                     }
                 }
@@ -158,9 +172,10 @@ fun RadarListScreen(
 
         // Filter Chips
         item {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 RadarFilter.entries.forEach { item ->
                     FilterChip(
@@ -190,11 +205,17 @@ fun RadarListScreen(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(Modifier.height(8.dp))
-                        Text("Keine Einträge in dieser Ansicht", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = "Keine Einträge in dieser Ansicht",
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(Modifier.height(4.dp))
                         Text(
                             text = "Lade oben deine Umgebung aus OpenStreetMap oder melde einen Blitzer per Sprache („Hey Radar“).",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
@@ -241,78 +262,79 @@ private fun RadarCameraRow(
         "Löscht sich automatisch in ${hours} Std. ${mins} Min."
     }
 
-    val badgeColor = when (camera.type) {
-        RadarType.MOBILE -> SlowSoleAmber
-        RadarType.FIXED -> SlowSoleRed
-        RadarType.RED_LIGHT -> SlowSoleCyan
-        RadarType.SECTION_CONTROL -> SlowSoleGreen
-    }
+    val canRetryOsm = camera.source == RadarSource.USER_FIXED_OSM &&
+        (camera.osmSyncStatus == OsmSyncStatus.FAILED || camera.osmSyncStatus == OsmSyncStatus.PENDING)
 
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            SpeedLimitSignBadge(limitKmh = camera.speedLimitKmh, sizeDp = 50)
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = camera.label ?: camera.type.displayNameDe,
-                    fontWeight = FontWeight.Bold,
-                    color = badgeColor
-                )
-                Text(
-                    text = String.format(
-                        Locale.US,
-                        "%s · %.5f, %.5f",
-                        camera.source.displayNameDe,
-                        camera.latitude,
-                        camera.longitude
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (remainingText != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SpeedLimitSignBadge(limitKmh = camera.speedLimitKmh, sizeDp = 50)
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = remainingText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = SlowSoleAmber
+                        text = camera.label ?: camera.type.displayNameDe,
+                        fontWeight = FontWeight.Bold
                     )
-                }
-                if (camera.source == RadarSource.USER_FIXED_OSM) {
                     Text(
-                        text = camera.osmSyncMessage ?: camera.osmSyncStatus.displayNameDe,
+                        text = "${camera.type.displayNameDe} · ${camera.source.displayNameDe}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (camera.osmSyncStatus == OsmSyncStatus.SYNCED) SlowSoleGreen else SlowSoleCyan
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (remainingText != null) {
+                        Text(
+                            text = remainingText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SlowSoleAmber
+                        )
+                    }
+                    if (camera.source == RadarSource.USER_FIXED_OSM) {
+                        Text(
+                            text = camera.osmSyncMessage ?: camera.osmSyncStatus.displayNameDe,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (camera.osmSyncStatus == OsmSyncStatus.SYNCED) SlowSoleGreen else SlowSoleCyan
+                        )
+                    }
                 }
             }
 
-            if (camera.source == RadarSource.USER_FIXED_OSM &&
-                (camera.osmSyncStatus == OsmSyncStatus.FAILED || camera.osmSyncStatus == OsmSyncStatus.PENDING)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onRetryOsm) {
-                    Icon(Icons.Default.CloudUpload, contentDescription = "An OSM senden")
+                if (canRetryOsm) {
+                    TextButton(
+                        onClick = onRetryOsm,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Erneut senden", maxLines = 1)
+                    }
                 }
-            }
-            IconButton(onClick = onOpenOnOsm) {
-                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Auf OpenStreetMap öffnen")
-            }
-            if (camera.source != RadarSource.OSM) {
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Default.Delete, contentDescription = "Löschen")
+                IconButton(onClick = onOpenOnOsm) {
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Auf OpenStreetMap öffnen")
+                }
+                if (camera.source != RadarSource.OSM) {
+                    IconButton(onClick = onDelete) {
+                        Icon(Icons.Default.Delete, contentDescription = "Löschen")
+                    }
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AddRadarDialog(
     onDismiss: () -> Unit,
@@ -324,14 +346,17 @@ private fun AddRadarDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Blitzer manuell melden") },
+        title = { Text("Blitzer melden") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Mobile Blitzer löschen sich nach 24 Stunden selbst. Feste Blitzer werden sofort lokal aktiviert & an OpenStreetMap gemeldet.",
+                    text = "Mobil verschwindet nach 24 Std. automatisch. Fest wird sofort lokal aktiv & an OpenStreetMap gemeldet.",
                     style = MaterialTheme.typography.bodySmall
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     FilterChip(
                         selected = selectedType == RadarType.MOBILE,
                         onClick = { selectedType = RadarType.MOBILE },
@@ -352,13 +377,16 @@ private fun AddRadarDialog(
                     value = speedText,
                     onValueChange = { speedText = it.filter { ch -> ch.isDigit() }.take(3) },
                     label = { Text("Tempolimit (km/h)") },
-                    singleLine = true
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = labelText,
                     onValueChange = { labelText = it },
-                    label = { Text("Optionaler Hinweis (z. B. Anhänger rechts)") },
-                    singleLine = true
+                    label = { Text("Hinweis (optional)") },
+                    placeholder = { Text("z. B. Anhänger rechts") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         },

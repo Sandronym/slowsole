@@ -42,9 +42,9 @@ import com.slowsole.app.ui.theme.SlowSoleTheme
 
 private enum class SlowSoleTab(val labelDe: String, val icon: ImageVector) {
     COCKPIT("Cockpit", Icons.Default.Speed),
-    DEMO("Teststrecke", Icons.Default.DirectionsCar),
+    DEMO("Demo", Icons.Default.DirectionsCar),
     RADARS("Radare", Icons.Default.Radar),
-    SETUP("Autos & S24", Icons.Default.Bluetooth),
+    SETUP("Setup", Icons.Default.Bluetooth),
     SETTINGS("Optionen", Icons.Default.Settings)
 }
 
@@ -113,7 +113,7 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
                             selected = currentTab == tab,
                             onClick = { currentTab = tab },
                             icon = { Icon(tab.icon, contentDescription = tab.labelDe) },
-                            label = { Text(tab.labelDe) }
+                            label = { Text(tab.labelDe, maxLines = 1) }
                         )
                     }
                 }

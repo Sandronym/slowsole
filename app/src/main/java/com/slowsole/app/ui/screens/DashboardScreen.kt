@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -88,7 +89,11 @@ fun DashboardScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp)
+            ) {
                 Text(
                     text = "SlowSole Cockpit",
                     style = MaterialTheme.typography.headlineSmall,
@@ -98,9 +103,9 @@ fun DashboardScreen(
                     text = if (drivingState.isServiceRunning) {
                         "Aktiv · ${drivingState.connectedCarName ?: "Fahrt"}"
                     } else if (settings.savedCarDevices.isNotEmpty()) {
-                        "Bereit für Auto-Bluetooth (${settings.savedCarDevices.joinToString { it.name }})"
+                        "Bereit · ${settings.savedCarDevices.joinToString { it.name }}"
                     } else {
-                        "Noch kein Auto-Bluetooth ausgewählt"
+                        "Noch kein Auto-Bluetooth gewählt"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -153,14 +158,14 @@ fun DashboardScreen(
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Galaxy S24 Einrichtung abschließen",
+                            text = "Galaxy S24 einrichten",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = buildString {
                                 if (permissions.criticalMissingCount > 0) {
-                                    append("${permissions.criticalMissingCount} Berechtigung(en) / Akku-Freigabe offen")
+                                    append("${permissions.criticalMissingCount} Freigaben offen")
                                 }
                                 if (settings.savedCarDevices.isEmpty()) {
                                     if (isNotEmpty()) append(" · ")
@@ -170,8 +175,12 @@ fun DashboardScreen(
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
-                    FilledTonalButton(onClick = onOpenSetup) {
-                        Text("Setup")
+                    Spacer(Modifier.width(8.dp))
+                    FilledTonalButton(
+                        onClick = onOpenSetup,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text("Setup", maxLines = 1)
                     }
                 }
             }
@@ -207,12 +216,17 @@ fun DashboardScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     // Live Speed
-                    Column {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    ) {
                         Text(
                             text = "${drivingState.currentSpeedKmh.roundToInt()}",
                             fontSize = 68.sp,
                             fontWeight = FontWeight.ExtraBold,
                             lineHeight = 68.sp,
+                            maxLines = 1,
                             color = when (drivingState.warningLevel) {
                                 WarningLevel.RADAR_ALERT -> SlowSoleRed
                                 WarningLevel.GENERAL_OVERSPEED -> SlowSoleAmber
@@ -259,7 +273,7 @@ fun DashboardScreen(
                             }
                         )
                         Spacer(Modifier.width(10.dp))
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = drivingState.warningReason,
                                 style = MaterialTheme.typography.bodyMedium,
@@ -267,7 +281,7 @@ fun DashboardScreen(
                             )
                             drivingState.currentRoadName?.let { road ->
                                 Text(
-                                    text = "Straße (OSM): $road",
+                                    text = "Straße: $road",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -305,7 +319,7 @@ fun DashboardScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Entfernung: ${match.distanceMeters.roundToInt()} m · Limit: ${match.camera.speedLimitKmh ?: "?"} km/h",
+                            text = "${match.distanceMeters.roundToInt()} m entfernt · Limit ${match.camera.speedLimitKmh ?: "?"} km/h",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -319,33 +333,37 @@ fun DashboardScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            val compactButtonPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
             if (drivingState.isServiceRunning) {
                 Button(
                     onClick = onStopManualDrive,
                     modifier = Modifier.weight(1f),
+                    contentPadding = compactButtonPadding,
                     colors = ButtonDefaults.buttonColors(containerColor = SlowSoleRed)
                 ) {
-                    Icon(Icons.Default.Stop, contentDescription = null)
+                    Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Fahrt stoppen")
+                    Text("Fahrt stoppen", maxLines = 1)
                 }
             } else {
                 Button(
                     onClick = onStartManualDrive,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    contentPadding = compactButtonPadding
                 ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Manuell starten")
+                    Text("Fahrt starten", maxLines = 1)
                 }
             }
             OutlinedButton(
                 onClick = onOpenDemo,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                contentPadding = compactButtonPadding
             ) {
-                Icon(Icons.Default.DirectionsCar, contentDescription = null)
+                Icon(Icons.Default.DirectionsCar, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Demo-Strecke")
+                Text("Teststrecke", maxLines = 1)
             }
         }
 
@@ -404,35 +422,38 @@ fun DashboardScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Aktive Schutz-Regeln & Status",
+                    text = "Status & Schutzregeln",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "• Stufe 1 (Allgemein): > ${settings.generalThresholdPercent.roundToInt()} % über Limit → dezenter Hinweis",
+                    text = "• Stufe 1: > ${settings.generalThresholdPercent.roundToInt()} % über Limit (dezent)",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
-                    text = "• Stufe 2 (Radar): ≤ ${settings.radarDistanceMeters.roundToInt()} m voraus & > ${settings.radarThresholdPercent.roundToInt()} % → deutlicher Alarm",
+                    text = "• Stufe 2: ≤ ${settings.radarDistanceMeters.roundToInt()} m vor Radar & > ${settings.radarThresholdPercent.roundToInt()} % (Alarm)",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
-                    text = "• GPS-Modus: ${drivingState.gpsPowerMode.displayNameDe}",
+                    text = "• GPS: ${drivingState.gpsPowerMode.displayNameDe}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.Top) {
                     Icon(
                         Icons.Default.Map,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .size(16.dp),
                         tint = MaterialTheme.colorScheme.secondary
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = "OSM-Cache: $cachedTileCount Kachel(n) · ${osmCacheStatus.lastSyncMessage}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
                     )
                 }
                 drivingState.lastSystemNotice?.let { notice ->

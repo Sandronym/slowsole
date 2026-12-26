@@ -4,8 +4,10 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.slowsole.app.domain.model.CarBluetoothDevice
 import com.slowsole.app.ui.theme.SlowSoleAmber
@@ -80,14 +83,18 @@ fun SetupAndCarsScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
+            ) {
                 Text(
-                    text = "Autos & Galaxy S24 Setup",
+                    text = "Autos & S24-Setup",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Wähle dein Auto per Bluetooth-Namen und erteile die nötigen S24-Freigaben.",
+                    text = "Auto per Bluetooth wählen und nötige S24-Freigaben erteilen.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -111,18 +118,24 @@ fun SetupAndCarsScreen(
                     Icon(Icons.Default.Bluetooth, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "Auto-Bluetooth auswählen (${savedCarDevices.size} gewählt)",
+                        text = "Auto-Bluetooth (${savedCarDevices.size} gewählt)",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
                     )
                 }
                 Text(
-                    text = "Sobald sich dein S24 mit einem ausgewählten Fahrzeug verbindet, startet SlowSole automatisch – beim Trennen stoppt es komplett.",
+                    text = "Beim Verbinden mit einem gewählten Auto startet SlowSole automatisch – beim Trennen stoppt es komplett.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 if (!permissions.bluetoothConnect) {
+                    Text(
+                        text = "Für die Anzeige gekoppelter Autos wird Bluetooth-Zugriff benötigt.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SlowSoleAmber
+                    )
                     Button(
                         onClick = {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -131,7 +144,7 @@ fun SetupAndCarsScreen(
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Bluetooth-Zugriff erlauben, um gekoppelte Autos zu sehen")
+                        Text("Bluetooth-Zugriff erlauben", maxLines = 1)
                     }
                 } else if (pairedDevices.isEmpty()) {
                     Text(
@@ -147,21 +160,26 @@ fun SetupAndCarsScreen(
                         }
                         if (idx > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onToggleCarDevice(device) }
+                                .padding(vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Checkbox(
                                 checked = isSelected,
-                                onCheckedChange = { onToggleCarDevice(device) }
+                                onCheckedChange = null
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = device.name,
                                     style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = if (isSelected) "Auto-Start aktiv" else "Tippen zum Auswählen",
+                                    text = if (isSelected) "Auto-Start aktiv" else "Antippen zum Auswählen",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (isSelected) SlowSoleGreen else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -183,14 +201,14 @@ fun SetupAndCarsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Berechtigungs-Checkliste (Android 14+ / One UI)",
+                    text = "Berechtigungen (Android 14+ / One UI)",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
 
                 PermissionStepRow(
                     title = "1. Genauer Standort (GPS)",
-                    description = "Für exakte Geschwindigkeit, Tempolimits & 500-m-Radar-Warnung.",
+                    description = "Für Tempo, Tempolimit & 500-m-Radarwarnung.",
                     granted = permissions.fineLocation,
                     actionLabel = "Erlauben",
                     onAction = {
@@ -205,7 +223,7 @@ fun SetupAndCarsScreen(
 
                 PermissionStepRow(
                     title = "2. Standort „Immer zulassen“",
-                    description = "Damit SlowSole automatisch startet, wenn dein Handy im Auto in der Tasche liegt.",
+                    description = "Damit SlowSole startet, auch wenn das Handy in der Tasche steckt.",
                     granted = permissions.backgroundLocation,
                     actionLabel = "Einrichten",
                     onAction = {
@@ -226,7 +244,7 @@ fun SetupAndCarsScreen(
 
                 PermissionStepRow(
                     title = "3. Geräte in der Nähe (Bluetooth)",
-                    description = "Erkennt dein Autoradio automatisch beim Einsteigen & Aussteigen.",
+                    description = "Erkennt dein Autoradio beim Ein- & Aussteigen.",
                     granted = permissions.bluetoothConnect,
                     actionLabel = "Erlauben",
                     onAction = {
@@ -238,7 +256,7 @@ fun SetupAndCarsScreen(
 
                 PermissionStepRow(
                     title = "4. Über anderen Apps einblenden",
-                    description = "Lässt das blinkende Warn-Schild bei Bedarf über Google Maps & Co. aufpoppen.",
+                    description = "Zeigt das Warnschild über Google Maps & Co.",
                     granted = permissions.overlayPermission,
                     actionLabel = "Öffnen",
                     onAction = { PermissionAndSystemHelper.openOverlaySettings(context) }
@@ -246,7 +264,7 @@ fun SetupAndCarsScreen(
 
                 PermissionStepRow(
                     title = "5. Benachrichtigungen",
-                    description = "Zeigt die dezente Status-Leiste während der aktiven Fahrt.",
+                    description = "Dezente Statusanzeige während der Fahrt.",
                     granted = permissions.postNotifications,
                     actionLabel = "Erlauben",
                     onAction = {
@@ -258,7 +276,7 @@ fun SetupAndCarsScreen(
 
                 PermissionStepRow(
                     title = "6. Mikrofon („Hey Radar“)",
-                    description = "Nur während der Fahrt aktiv – meldet Blitzer komplett freihändig per Sprache.",
+                    description = "Nur während der Fahrt aktiv – für „Hey Radar“.",
                     granted = permissions.recordAudio,
                     actionLabel = "Erlauben",
                     onAction = { singlePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }
@@ -284,34 +302,36 @@ fun SetupAndCarsScreen(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "7. Samsung S24 Akku & „Tiefer Standby“",
+                        text = "7. S24 Akku & „Tiefer Standby“",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
                     )
                 }
                 Text(
                     text = if (permissions.batteryOptimizationIgnored) {
                         "Perfekt! SlowSole ist von der Akku-Optimierung ausgenommen und startet zuverlässig per Bluetooth."
                     } else {
-                        "Samsung One UI schickt Hintergrund-Apps sonst in den „Tiefen Standby“, wodurch der Bluetooth-Autostart blockiert wird. Tipp: Stelle unter App-Info → Akku auf „Nicht eingeschränkt“."
+                        "One UI schickt Apps sonst in den „Tiefen Standby“ und blockiert den Bluetooth-Autostart. Stelle unter App-Info → Akku auf „Nicht eingeschränkt“."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = { PermissionAndSystemHelper.openBatteryOptimizationSettings(context) },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(if (permissions.batteryOptimizationIgnored) "Status prüfen" else "Ausnahme aktivieren")
+                        Text(
+                            if (permissions.batteryOptimizationIgnored) "Status prüfen" else "Akku-Ausnahme aktivieren",
+                            maxLines = 1
+                        )
                     }
                     OutlinedButton(
-                        onClick = { PermissionAndSystemHelper.openAppDetailsSettings(context) }
+                        onClick = { PermissionAndSystemHelper.openAppDetailsSettings(context) },
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("S24 App-Info")
+                        Text("S24 App-Info öffnen", maxLines = 1)
                     }
                 }
             }
@@ -348,8 +368,11 @@ private fun PermissionStepRow(
         }
         Spacer(Modifier.width(8.dp))
         if (!granted) {
-            FilledTonalButton(onClick = onAction) {
-                Text(actionLabel)
+            FilledTonalButton(
+                onClick = onAction,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Text(actionLabel, maxLines = 1)
             }
         } else {
             Text(
