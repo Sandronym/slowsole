@@ -1,0 +1,300 @@
+package com.slowsole.app.ui
+
+import android.app.Application
+import android.content.Intent
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.slowsole.app.SlowSoleApplication
+import com.slowsole.app.data.db.TileCacheEntity
+import com.slowsole.app.data.repository.OsmCacheStatus
+import com.slowsole.app.data.settings.AudioOutputMode
+import com.slowsole.app.data.settings.ThemeMode
+import com.slowsole.app.data.settings.UserSettings
+import com.slowsole.app.domain.model.CarBluetoothDevice
+import com.slowsole.app.domain.model.GeoPoint
+import com.slowsole.app.domain.model.RadarCamera
+import com.slowsole.app.domain.model.RadarType
+import com.slowsole.app.domain.track.GpsBreadcrumbBuffer
+import com.slowsole.app.domain.voice.GermanRadarCommandParser
+import com.slowsole.app.domain.voice.ParsedRadarCommand
+import com.slowsole.app.domain.voice.RadarPlacementOffset
+import com.slowsole.app.service.LiveDrivingState
+import com.slowsole.app.service.LocationService
+import com.slowsole.app.simulation.DemoSimulationState
+import com.slowsole.app.ui.util.PermissionAndSystemHelper
+import com.slowsole.app.ui.util.S24PermissionChecklist
+import com.slowsole.app.voice.VoicePipelineState
+import com.slowsole.app.voice.VoskModelState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class SlowSoleViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val app = application as SlowSoleApplication
+
+    val settings: StateFlow<UserSettings> = app.settingsRepository.settingsFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, UserSettings())
+
+    val drivingState: StateFlow<LiveDrivingState> = app.drivingStateHolder.state
+    val demoState: StateFlow<DemoSimulationState> = app.testTrackSimulator.state
+    val voiceState: StateFlow<VoicePipelineState> = app.voiceController.state
+    val voskModelState: StateFlow<VoskModelState> = app.voskModelManager.state
+    val osmCacheStatus: StateFlow<OsmCacheStatus> = app.radarRepository.cacheStatus
+
+    val cameras: StateFlow<List<RadarCamera>> = app.radarRepository.allCamerasFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
+
+    val cachedTiles: StateFlow<List<TileCacheEntity>> = app.radarRepository.cachedTilesFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
+
+    private val _permissions = MutableStateFlow(PermissionAndSystemHelper.checkPermissions(app))
+    val permissions: StateFlow<S24PermissionChecklist> = _permissions.asStateFlow()
+
+    private val _pairedDevices = MutableStateFlow<List<CarBluetoothDevice>>(emptyList())
+    val pairedDevices: StateFlow<List<CarBluetoothDevice>> = _pairedDevices.asStateFlow()
+
+    private val _snackbarMessage = MutableStateFlow<String?>(null)
+    val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
+
+    init {
+        refreshPermissionsAndBluetooth()
+        viewModelScope.launch {
+            settings.collect { s ->
+                app.testTrackSimulator.updateSettings(s)
+            }
+        }
+    }
+
+    fun refreshPermissionsAndBluetooth() {
+        _permissions.value = PermissionAndSystemHelper.checkPermissions(app)
+        _pairedDevices.value = PermissionAndSystemHelper.getPairedBluetoothDevices(app)
+        app.voskModelManager.refreshState()
+    }
+
+    fun clearSnackbar() {
+        _snackbarMessage.value = null
+    }
+
+    // --- Live Driving Service Controls ---
+    fun startManualDriving(carName: String = "Manuelle Fahrt") {
+        val intent = Intent(app, LocationService::class.java).apply {
+            action = LocationService.ACTION_START_DRIVING
+            putExtra(LocationService.EXTRA_CAR_NAME, carName)
+        }
+        runCatching { ContextCompat.startForegroundService(app, intent) }
+            .onFailure { _snackbarMessage.value = "Fahrt-Dienst konnte nicht gestartet werden: ${it.message}" }
+    }
+
+    fun stopManualDriving() {
+        val intent = Intent(app, LocationService::class.java).apply {
+            action = LocationService.ACTION_STOP_DRIVING
+        }
+        runCatching { app.startService(intent) }
+            .onFailure { app.stopService(Intent(app, LocationService::class.java)) }
+    }
+
+    // --- Demo Test Track Controls ---
+    fun startDemo() = app.testTrackSimulator.start(settings.value)
+    fun pauseDemo() = app.testTrackSimulator.pause()
+    fun resetDemo() = app.testTrackSimulator.reset()
+    fun setDemoAutopilot(enabled: Boolean) = app.testTrackSimulator.setAutopilot(enabled)
+    fun setDemoManualSpeed(kmh: Float) = app.testTrackSimulator.setManualSpeed(kmh)
+    fun setDemoRealAlerts(enabled: Boolean) = app.testTrackSimulator.setUseRealOverlayAndAlerts(enabled)
+    fun rewindDemo300m() = app.testTrackSimulator.rewindMeters(300.0)
+
+    fun startDemoVoiceStandby() {
+        val s = settings.value
+        app.voiceController.startSession(
+            outputMode = s.audioOutputMode,
+            defaultRadarType = s.defaultReportedRadarType
+        ) { parsed ->
+            app.testTrackSimulator.reportRadarOnDemoTrack(parsed.rawTranscript, settings.value)
+        }
+    }
+
+    fun stopVoiceStandby() {
+        app.voiceController.stopSession()
+    }
+
+    fun triggerDemoVoiceCommandOnce() {
+        val s = settings.value
+        app.voiceController.triggerManualCommandListening(
+            outputMode = s.audioOutputMode,
+            defaultRadarType = s.defaultReportedRadarType
+        ) { parsed ->
+            app.testTrackSimulator.reportRadarOnDemoTrack(parsed.rawTranscript, settings.value)
+        }
+    }
+
+    fun submitDemoTextCommand(text: String) {
+        if (text.isBlank()) return
+        val s = settings.value
+        app.voiceController.submitTextCommand(
+            text = text,
+            outputMode = s.audioOutputMode,
+            defaultRadarType = s.defaultReportedRadarType,
+            speakConfirmation = s.enableSound
+        ) { parsed ->
+            app.testTrackSimulator.reportRadarOnDemoTrack(parsed.rawTranscript, settings.value)
+        }
+    }
+
+    // --- Live Voice & Manual Radar Reporting ---
+    fun triggerLiveVoiceReport() {
+        val s = settings.value
+        app.voiceController.triggerManualCommandListening(
+            outputMode = s.audioOutputMode,
+            defaultRadarType = s.defaultReportedRadarType
+        ) { parsed ->
+            saveLiveReportedRadar(parsed)
+        }
+    }
+
+    fun reportManualRadar(type: RadarType, speedLimitKmh: Int?, label: String) {
+        viewModelScope.launch {
+            val loc = drivingState.value.currentLocation
+                ?: demoState.value.currentLocation
+            val parsed = ParsedRadarCommand(
+                rawTranscript = label.ifBlank { type.displayNameDe },
+                radarType = type,
+                placement = RadarPlacementOffset.Here,
+                speedLimitKmh = speedLimitKmh,
+                recognizedKeywords = true
+            )
+            val buffer = if (app.liveBreadcrumbBuffer.latest() != null) {
+                app.liveBreadcrumbBuffer
+            } else {
+                GpsBreadcrumbBuffer().apply { record(loc) }
+            }
+            val result = app.radarRepository.reportRadar(
+                command = parsed,
+                breadcrumbBuffer = buffer,
+                fallbackLocation = loc,
+                currentRoadSpeedLimitKmh = speedLimitKmh ?: drivingState.value.currentSpeedLimitKmh,
+                contributorSignature = settings.value.osmContributorSignature,
+                isDemoMode = false
+            )
+            _snackbarMessage.value = result.confirmationSpeechDe
+        }
+    }
+
+    private suspend fun saveLiveReportedRadar(parsed: ParsedRadarCommand): String {
+        val loc = app.liveBreadcrumbBuffer.latest()
+            ?: drivingState.value.currentLocation
+            ?: GeoPoint(48.1351, 11.5820, timestampMs = System.currentTimeMillis())
+        val buffer = if (app.liveBreadcrumbBuffer.latest() != null) {
+            app.liveBreadcrumbBuffer
+        } else {
+            GpsBreadcrumbBuffer().apply { record(loc) }
+        }
+        val result = app.radarRepository.reportRadar(
+            command = parsed,
+            breadcrumbBuffer = buffer,
+            fallbackLocation = loc,
+            currentRoadSpeedLimitKmh = drivingState.value.currentSpeedLimitKmh,
+            contributorSignature = settings.value.osmContributorSignature,
+            isDemoMode = false
+        )
+        _snackbarMessage.value = result.confirmationSpeechDe
+        return result.confirmationSpeechDe
+    }
+
+    fun deleteCamera(id: String) {
+        viewModelScope.launch { app.radarRepository.deleteCamera(id) }
+    }
+
+    fun retryOsmSubmission(camera: RadarCamera) {
+        viewModelScope.launch {
+            val res = app.radarRepository.submitFixedCameraToOsm(camera, settings.value.osmContributorSignature)
+            _snackbarMessage.value = res.fold(
+                onSuccess = { "Erfolgreich an OpenStreetMap gemeldet (Hinweis #$it)" },
+                onFailure = { "OSM-Upload fehlgeschlagen: ${it.message}" }
+            )
+        }
+    }
+
+    fun refreshOsmAroundCurrentPosition() {
+        viewModelScope.launch {
+            val loc = drivingState.value.currentLocation ?: demoState.value.currentLocation
+            val res = app.radarRepository.forceRefreshAround(loc.latitude, loc.longitude)
+            _snackbarMessage.value = res.fold(
+                onSuccess = { "OpenStreetMap Kachel (15×15 km) aktualisiert ($it Blitzer)" },
+                onFailure = { "OSM-Abruf fehlgeschlagen: ${it.message}" }
+            )
+        }
+    }
+
+    fun clearOsmCache() {
+        viewModelScope.launch {
+            app.radarRepository.clearOsmCache()
+            _snackbarMessage.value = "OSM-Cache geleert"
+        }
+    }
+
+    // --- Settings & Audio Previews ---
+    fun toggleCarDevice(device: CarBluetoothDevice) {
+        viewModelScope.launch {
+            app.settingsRepository.toggleCarDevice(device, settings.value.savedCarDevices)
+        }
+    }
+
+    fun setThemeMode(mode: ThemeMode) = viewModelScope.launch { app.settingsRepository.setThemeMode(mode) }
+    fun setGeneralThreshold(pct: Double) = viewModelScope.launch { app.settingsRepository.setGeneralThresholdPercent(pct) }
+    fun setRadarThreshold(pct: Double) = viewModelScope.launch { app.settingsRepository.setRadarThresholdPercent(pct) }
+    fun setRadarDistance(meters: Double) = viewModelScope.launch { app.settingsRepository.setRadarDistanceMeters(meters) }
+    fun setEnableOverlay(enabled: Boolean) = viewModelScope.launch { app.settingsRepository.setEnableOverlay(enabled) }
+    fun setEnableVibration(enabled: Boolean) = viewModelScope.launch { app.settingsRepository.setEnableVibration(enabled) }
+    fun setEnableSound(enabled: Boolean) = viewModelScope.launch { app.settingsRepository.setEnableSound(enabled) }
+    fun setStage1Sound(id: String) = viewModelScope.launch { app.settingsRepository.setStage1SoundId(id) }
+    fun setStage2Sound(id: String) = viewModelScope.launch { app.settingsRepository.setStage2SoundId(id) }
+    fun setAudioOutput(mode: AudioOutputMode) = viewModelScope.launch { app.settingsRepository.setAudioOutputMode(mode) }
+    fun setVoiceStandbyEnabled(enabled: Boolean) = viewModelScope.launch { app.settingsRepository.setVoiceStandbyEnabled(enabled) }
+    fun setDefaultReportedRadarType(type: RadarType) = viewModelScope.launch { app.settingsRepository.setDefaultReportedRadarType(type) }
+    fun setAutoFetchOsm(enabled: Boolean) = viewModelScope.launch { app.settingsRepository.setAutoFetchOsmEnabled(enabled) }
+    fun setOsmSignature(sig: String) = viewModelScope.launch { app.settingsRepository.setOsmContributorSignature(sig) }
+
+    fun previewSound(soundId: String) {
+        app.alertAudioPlayer.playAlertSound(
+            soundId = soundId,
+            outputMode = settings.value.audioOutputMode,
+            speedLimitKmh = 80,
+            radarDistanceMeters = 350
+        )
+    }
+
+    fun testAudioRouting() {
+        val mode = settings.value.audioOutputMode
+        val label = if (mode == AudioOutputMode.PHONE_SPEAKER) {
+            "Test über den Handy-Lautsprecher"
+        } else {
+            "Test über das Bluetooth-Autoradio"
+        }
+        app.alertAudioPlayer.speakGerman(label, mode)
+    }
+
+    fun downloadVoskGermanModel() {
+        viewModelScope.launch {
+            val res = app.voskModelManager.downloadAndInstallGermanModel()
+            _snackbarMessage.value = res.fold(
+                onSuccess = { "Offline-Sprachmodell für „Hey Radar“ installiert!" },
+                onFailure = { "Download fehlgeschlagen: ${it.message}" }
+            )
+        }
+    }
+
+    fun deleteVoskGermanModel() {
+        viewModelScope.launch {
+            app.voiceController.stopSession()
+            app.voskModelManager.deleteModel()
+            _snackbarMessage.value = "Offline-Sprachmodell gelöscht"
+        }
+    }
+
+    fun getTestTrackSamples() = app.testTrackSimulator.trackSamples
+    fun getTestTrackZones() = app.testTrackSimulator.zones
+}

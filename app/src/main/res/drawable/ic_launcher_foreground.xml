@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer speed-limit ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,24A30,30 0 1,0 54,84A30,30 0 1,0 54,24Z"
+        android:strokeWidth="5"
+        android:strokeColor="#FFFFFF" />
+    <!-- Stylized S speed wave -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M61.5,43.5C61.5,40.4 58.6,38.5 54,38.5C49.5,38.5 46.8,40.4 46.8,43.3C46.8,46.0 49.0,47.5 53.7,48.6L57.2,49.4C64.2,51.0 68.0,54.3 68.0,60.1C68.0,66.8 62.3,71.2 53.7,71.2C45.7,71.2 40.3,67.2 39.8,60.6H46.5C47.0,64.0 49.7,65.7 53.9,65.7C58.6,65.7 61.3,63.7 61.3,60.6C61.3,57.8 59.1,56.3 54.4,55.2L50.8,54.4C44.2,52.8 40.5,49.6 40.5,43.9C40.5,37.4 46.0,33.2 54.1,33.2C61.9,33.2 67.3,37.2 67.8,43.5H61.5Z" />
+</vector>

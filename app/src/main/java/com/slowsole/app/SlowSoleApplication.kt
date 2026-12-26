@@ -1,0 +1,74 @@
+package com.slowsole.app
+
+import android.app.Application
+import com.slowsole.app.audio.AlertAudioPlayer
+import com.slowsole.app.audio.AlertVibrator
+import com.slowsole.app.data.db.SlowSoleDatabase
+import com.slowsole.app.data.osm.OsmNoteSubmissionClient
+import com.slowsole.app.data.osm.OverpassApiClient
+import com.slowsole.app.data.repository.RadarRepository
+import com.slowsole.app.data.settings.SettingsRepository
+import com.slowsole.app.data.sync.LocalOnlyMobileRadarSyncGateway
+import com.slowsole.app.domain.track.GpsBreadcrumbBuffer
+import com.slowsole.app.overlay.WarningOverlayManager
+import com.slowsole.app.service.DrivingStateHolder
+import com.slowsole.app.simulation.TestTrackSimulator
+import com.slowsole.app.voice.HeyRadarVoiceController
+import com.slowsole.app.voice.VoskModelManager
+
+class SlowSoleApplication : Application() {
+
+    lateinit var database: SlowSoleDatabase
+        private set
+    lateinit var settingsRepository: SettingsRepository
+        private set
+    lateinit var radarRepository: RadarRepository
+        private set
+    lateinit var alertAudioPlayer: AlertAudioPlayer
+        private set
+    lateinit var alertVibrator: AlertVibrator
+        private set
+    lateinit var overlayManager: WarningOverlayManager
+        private set
+    lateinit var voskModelManager: VoskModelManager
+        private set
+    lateinit var voiceController: HeyRadarVoiceController
+        private set
+    lateinit var drivingStateHolder: DrivingStateHolder
+        private set
+    lateinit var liveBreadcrumbBuffer: GpsBreadcrumbBuffer
+        private set
+    lateinit var testTrackSimulator: TestTrackSimulator
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        database = SlowSoleDatabase.build(this)
+        settingsRepository = SettingsRepository(this)
+        radarRepository = RadarRepository(
+            radarDao = database.radarCameraDao(),
+            roadDao = database.roadSegmentDao(),
+            tileDao = database.tileCacheDao(),
+            overpassClient = OverpassApiClient(),
+            osmNoteClient = OsmNoteSubmissionClient(),
+            mobileSyncGateway = LocalOnlyMobileRadarSyncGateway()
+        )
+        alertAudioPlayer = AlertAudioPlayer(this)
+        alertVibrator = AlertVibrator(this)
+        overlayManager = WarningOverlayManager(this)
+        voskModelManager = VoskModelManager(this)
+        voiceController = HeyRadarVoiceController(
+            context = this,
+            voskModelManager = voskModelManager,
+            audioPlayer = alertAudioPlayer
+        )
+        drivingStateHolder = DrivingStateHolder()
+        liveBreadcrumbBuffer = GpsBreadcrumbBuffer()
+        testTrackSimulator = TestTrackSimulator(
+            radarRepository = radarRepository,
+            overlayManager = overlayManager,
+            audioPlayer = alertAudioPlayer,
+            vibrator = alertVibrator
+        )
+    }
+}
