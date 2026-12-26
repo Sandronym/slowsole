@@ -65,7 +65,44 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- Unsichtbarer Einstieg "Neuer Blitzer" (Gemini/Assistant, Teilen, Deep-Link slowsole://report) -->
+        <activity
+            android:name=".ReportRadarActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/report_radar_label"
+            android:launchMode="singleTask"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="slowsole" android:host="report" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <!-- Zweites Start-Symbol "Neuer Blitzer": so findet Gemini die App auch unter diesem Namen -->
+        <activity-alias
+            android:name=".ReportRadarLauncher"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/report_radar_label"
+            android:targetActivity=".ReportRadarActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- Automatic start/stop when paired car Bluetooth connects or disconnects -->
         <receiver

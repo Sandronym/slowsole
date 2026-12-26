@@ -49,6 +49,12 @@ object GermanRadarCommandParser {
         RegexOption.IGNORE_CASE
     )
 
+    private val approxFillerRegex = Regex(
+        """\b(?:ca\.?|circa|zirka|etwa|ungefähr|ungefaehr|rund)\s+(?=\d|ein|zwei|drei|vier|fünf|fuenf|hundert|halben)""",
+        RegexOption.IGNORE_CASE
+    )
+    private val bareNumberRegex = Regex("""(?<![\d.,])(\d{2,3})(?![\d.,])""")
+
     private val numberWords: List<Pair<Regex, String>> = listOf(
         Regex("""\beinhundertzwanzig\b""") to "120",
         Regex("""\bhundertzwanzig\b""") to "120",
@@ -126,6 +132,9 @@ object GermanRadarCommandParser {
 
         // Strip leading wake phrase ("hey radar", "hey rada", etc.)
         text = wakePrefixRegex.replace(text, "").trim()
+
+        // Drop filler words before numbers: "vor ca. 200 m" -> "vor 200 m"
+        text = approxFillerRegex.replace(text, "")
 
         // Normalize common German number words
         for ((regex, replacement) in numberWords) {
@@ -231,6 +240,9 @@ object GermanRadarCommandParser {
                 }
             }
         }
+        // Bare number fallback ("mobiler Blitzer hier 100"): exactly one leftover number in 10..200
+        val bare = bareNumberRegex.findAll(cleaned).mapNotNull { it.groupValues[1].toIntOrNull() }.toList()
+        if (bare.size == 1 && bare[0] in 10..200) return bare[0]
         return null
     }
 }

@@ -9,7 +9,6 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Settings
@@ -37,14 +36,12 @@ import com.slowsole.app.ui.screens.DashboardScreen
 import com.slowsole.app.ui.screens.DemoScreen
 import com.slowsole.app.ui.screens.RadarListScreen
 import com.slowsole.app.ui.screens.SettingsScreen
-import com.slowsole.app.ui.screens.SetupAndCarsScreen
 import com.slowsole.app.ui.theme.SlowSoleTheme
 
 private enum class SlowSoleTab(val labelDe: String, val icon: ImageVector) {
     COCKPIT("Cockpit", Icons.Default.Speed),
     DEMO("Demo", Icons.Default.DirectionsCar),
     RADARS("Radare", Icons.Default.Radar),
-    SETUP("Setup", Icons.Default.Bluetooth),
     SETTINGS("Optionen", Icons.Default.Settings)
 }
 
@@ -130,7 +127,7 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
                         cachedTileCount = cachedTiles.size,
                         onStartManualDrive = { viewModel.startManualDriving() },
                         onStopManualDrive = { viewModel.stopManualDriving() },
-                        onOpenSetup = { currentTab = SlowSoleTab.SETUP },
+                        onOpenSetup = { currentTab = SlowSoleTab.SETTINGS },
                         onOpenDemo = { currentTab = SlowSoleTab.DEMO },
                         onTriggerVoiceReport = { viewModel.triggerLiveVoiceReport() }
                     )
@@ -165,18 +162,15 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
                         onDeleteCamera = { viewModel.deleteCamera(it) }
                     )
 
-                    SlowSoleTab.SETUP -> SetupAndCarsScreen(
-                        permissions = permissions,
-                        pairedDevices = pairedDevices,
-                        savedCarDevices = settings.savedCarDevices,
-                        onToggleCarDevice = { viewModel.toggleCarDevice(it) },
-                        onRefreshStatus = { viewModel.refreshPermissionsAndBluetooth() }
-                    )
-
                     SlowSoleTab.SETTINGS -> SettingsScreen(
                         settings = settings,
+                        permissions = permissions,
+                        pairedDevices = pairedDevices,
                         voskModelState = voskModelState,
                         onSetThemeMode = { viewModel.setThemeMode(it) },
+                        onSetAutoStartOnBluetooth = { viewModel.setAutoStartOnBluetoothEnabled(it) },
+                        onToggleCarDevice = { viewModel.toggleCarDevice(it) },
+                        onRefreshStatus = { viewModel.refreshPermissionsAndBluetooth() },
                         onSetGeneralThreshold = { viewModel.setGeneralThreshold(it) },
                         onSetRadarThreshold = { viewModel.setRadarThreshold(it) },
                         onSetRadarDistance = { viewModel.setRadarDistance(it) },

@@ -37,6 +37,7 @@ enum class AudioOutputMode(val displayNameDe: String, val subtitleDe: String) {
 
 data class UserSettings(
     val themeMode: ThemeMode = ThemeMode.DARK,
+    val autoStartOnBluetoothEnabled: Boolean = true,
     val savedCarDevices: List<CarBluetoothDevice> = emptyList(),
     val generalThresholdPercent: Double = 10.0,
     val radarThresholdPercent: Double = 5.0,
@@ -68,6 +69,7 @@ class SettingsRepository(private val context: Context) {
         UserSettings(
             themeMode = prefs[KEY_THEME_MODE]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
                 ?: ThemeMode.DARK,
+            autoStartOnBluetoothEnabled = prefs[KEY_AUTO_START_BT] ?: true,
             savedCarDevices = decodeCarDevices(prefs[KEY_SAVED_CARS]),
             generalThresholdPercent = prefs[KEY_GENERAL_THRESHOLD_PCT] ?: 10.0,
             radarThresholdPercent = prefs[KEY_RADAR_THRESHOLD_PCT] ?: 5.0,
@@ -95,7 +97,15 @@ class SettingsRepository(private val context: Context) {
     fun getSavedCarsFastSync(): List<CarBluetoothDevice> =
         decodeCarDevices(fastSyncPrefs.getString(KEY_SAVED_CARS.name, null))
 
+    fun isAutoStartOnBluetoothEnabledFastSync(): Boolean =
+        fastSyncPrefs.getBoolean(KEY_AUTO_START_BT.name, true)
+
     suspend fun setThemeMode(mode: ThemeMode) = update { it[KEY_THEME_MODE] = mode.name }
+
+    suspend fun setAutoStartOnBluetoothEnabled(enabled: Boolean) {
+        fastSyncPrefs.edit().putBoolean(KEY_AUTO_START_BT.name, enabled).apply()
+        update { it[KEY_AUTO_START_BT] = enabled }
+    }
 
     suspend fun setSavedCarDevices(devices: List<CarBluetoothDevice>) {
         val encoded = encodeCarDevices(devices)
@@ -147,6 +157,7 @@ class SettingsRepository(private val context: Context) {
         private const val FAST_SYNC_PREFS_NAME = "slowsole_bt_fast_sync"
 
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
+        private val KEY_AUTO_START_BT = booleanPreferencesKey("auto_start_bt")
         private val KEY_SAVED_CARS = stringPreferencesKey("saved_cars_json")
         private val KEY_GENERAL_THRESHOLD_PCT = doublePreferencesKey("general_threshold_pct")
         private val KEY_RADAR_THRESHOLD_PCT = doublePreferencesKey("radar_threshold_pct")

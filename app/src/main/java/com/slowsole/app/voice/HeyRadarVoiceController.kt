@@ -107,7 +107,7 @@ class HeyRadarVoiceController(
         if (!hasRecordPermission()) {
             _state.value = _state.value.copy(
                 stage = VoiceStage.OFF,
-                statusTextDe = "Mikrofon-Berechtigung fehlt (Setup öffnen)"
+                statusTextDe = "Mikrofon-Berechtigung fehlt (Optionen → Berechtigungen öffnen)"
             )
             return
         }
@@ -161,7 +161,7 @@ class HeyRadarVoiceController(
 
         if (!hasRecordPermission()) {
             _state.value = _state.value.copy(
-                statusTextDe = "Bitte zuerst Mikrofon-Berechtigung im Setup erlauben"
+                statusTextDe = "Bitte zuerst Mikrofon-Berechtigung in den Optionen erlauben"
             )
             return
         }

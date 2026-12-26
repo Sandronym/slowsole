@@ -138,7 +138,9 @@ fun DashboardScreen(
         }
 
         // S24 Permission warning banner if anything critical is missing
-        if (permissions.criticalMissingCount > 0 || settings.savedCarDevices.isEmpty()) {
+        if (permissions.criticalMissingCount > 0 ||
+            (settings.autoStartOnBluetoothEnabled && settings.savedCarDevices.isEmpty())
+        ) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
@@ -167,7 +169,7 @@ fun DashboardScreen(
                                 if (permissions.criticalMissingCount > 0) {
                                     append("${permissions.criticalMissingCount} Freigaben offen")
                                 }
-                                if (settings.savedCarDevices.isEmpty()) {
+                                if (settings.autoStartOnBluetoothEnabled && settings.savedCarDevices.isEmpty()) {
                                     if (isNotEmpty()) append(" · ")
                                     append("Auto-Bluetooth wählen")
                                 }
@@ -180,7 +182,7 @@ fun DashboardScreen(
                         onClick = onOpenSetup,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                     ) {
-                        Text("Setup", maxLines = 1)
+                        Text("Öffnen", maxLines = 1)
                     }
                 }
             }

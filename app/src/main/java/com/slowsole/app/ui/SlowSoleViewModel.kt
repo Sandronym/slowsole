@@ -184,24 +184,9 @@ class SlowSoleViewModel(application: Application) : AndroidViewModel(application
     }
 
     private suspend fun saveLiveReportedRadar(parsed: ParsedRadarCommand): String {
-        val loc = app.liveBreadcrumbBuffer.latest()
-            ?: drivingState.value.currentLocation
-            ?: GeoPoint(48.1351, 11.5820, timestampMs = System.currentTimeMillis())
-        val buffer = if (app.liveBreadcrumbBuffer.latest() != null) {
-            app.liveBreadcrumbBuffer
-        } else {
-            GpsBreadcrumbBuffer().apply { record(loc) }
-        }
-        val result = app.radarRepository.reportRadar(
-            command = parsed,
-            breadcrumbBuffer = buffer,
-            fallbackLocation = loc,
-            currentRoadSpeedLimitKmh = drivingState.value.currentSpeedLimitKmh,
-            contributorSignature = settings.value.osmContributorSignature,
-            isDemoMode = false
-        )
-        _snackbarMessage.value = result.confirmationSpeechDe
-        return result.confirmationSpeechDe
+        val message = com.slowsole.app.service.LiveRadarReporter.report(app, parsed)
+        _snackbarMessage.value = message
+        return message
     }
 
     fun deleteCamera(id: String) {
@@ -244,6 +229,8 @@ class SlowSoleViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setThemeMode(mode: ThemeMode) = viewModelScope.launch { app.settingsRepository.setThemeMode(mode) }
+    fun setAutoStartOnBluetoothEnabled(enabled: Boolean) =
+        viewModelScope.launch { app.settingsRepository.setAutoStartOnBluetoothEnabled(enabled) }
     fun setGeneralThreshold(pct: Double) = viewModelScope.launch { app.settingsRepository.setGeneralThresholdPercent(pct) }
     fun setRadarThreshold(pct: Double) = viewModelScope.launch { app.settingsRepository.setRadarThresholdPercent(pct) }
     fun setRadarDistance(meters: Double) = viewModelScope.launch { app.settingsRepository.setRadarDistanceMeters(meters) }

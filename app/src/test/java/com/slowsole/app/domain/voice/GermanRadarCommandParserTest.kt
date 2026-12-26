@@ -70,3 +70,36 @@ class GermanRadarCommandParserTest {
         assertEquals(null, parsed.speedLimitKmh)
     }
 }
+
+class GeminiStyleCommandParserTest {
+
+    @Test
+    fun parsesNeuerBlitzerCa200mFor100() {
+        val parsed = GermanRadarCommandParser.parse("Neuer Blitzer vor ca. 200m für 100kmh")
+        assertEquals(RadarType.MOBILE, parsed.radarType)
+        assertEquals(RadarPlacementOffset.BehindMeters(200.0), parsed.placement)
+        assertEquals(100, parsed.speedLimitKmh)
+        assertTrue(parsed.recognizedKeywords)
+    }
+
+    @Test
+    fun parsesNeuerRadarCircaWithSpelledOutUnits() {
+        val parsed = GermanRadarCommandParser.parse("neuer Radar vor circa zweihundert Metern für hundert Stundenkilometer")
+        assertEquals(RadarPlacementOffset.BehindMeters(200.0), parsed.placement)
+        assertEquals(100, parsed.speedLimitKmh)
+    }
+
+    @Test
+    fun parsesBareSpeedNumberAfterHere() {
+        val parsed = GermanRadarCommandParser.parse("Hey Radar mobiler Blitzer hier 100")
+        assertEquals(RadarPlacementOffset.Here, parsed.placement)
+        assertEquals(100, parsed.speedLimitKmh)
+    }
+
+    @Test
+    fun distanceIsNotMistakenForSpeedLimit() {
+        val parsed = GermanRadarCommandParser.parse("neuer Blitzer vor ca. 200 m")
+        assertEquals(RadarPlacementOffset.BehindMeters(200.0), parsed.placement)
+        assertEquals(null, parsed.speedLimitKmh)
+    }
+}

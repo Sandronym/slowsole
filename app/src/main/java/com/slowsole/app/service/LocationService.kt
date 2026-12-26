@@ -153,7 +153,7 @@ class LocationService : Service() {
             val micStarted = startForegroundSafely(notification, requestMicType = canUseMicFgs)
 
             if (!hasLocationPermission()) {
-                app.drivingStateHolder.resetToIdle("Standort-Berechtigung fehlt – bitte im Setup erlauben")
+                app.drivingStateHolder.resetToIdle("Standort-Berechtigung fehlt – bitte in den Optionen erlauben")
                 stopDrivingAndSelf("Standort-Berechtigung fehlt")
                 return@launch
             }
@@ -197,18 +197,7 @@ class LocationService : Service() {
                     outputMode = currentSettings.audioOutputMode,
                     defaultRadarType = currentSettings.defaultReportedRadarType
                 ) { parsedCommand ->
-                    val fallbackLoc = app.liveBreadcrumbBuffer.latest()
-                        ?: app.drivingStateHolder.state.value.currentLocation
-                        ?: GeoPoint(48.137154, 11.576124, timestampMs = System.currentTimeMillis())
-                    val result = app.radarRepository.reportRadar(
-                        command = parsedCommand,
-                        breadcrumbBuffer = app.liveBreadcrumbBuffer,
-                        fallbackLocation = fallbackLoc,
-                        currentRoadSpeedLimitKmh = app.drivingStateHolder.state.value.currentSpeedLimitKmh,
-                        contributorSignature = currentSettings.osmContributorSignature,
-                        isDemoMode = false
-                    )
-                    result.confirmationSpeechDe
+                    LiveRadarReporter.report(app, parsedCommand)
                 }
             }
         }

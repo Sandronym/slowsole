@@ -43,6 +43,7 @@ class BluetoothReceiver : BroadcastReceiver() {
         } ?: return
 
         val app = context.applicationContext as? SlowSoleApplication ?: return
+        if (!app.settingsRepository.isAutoStartOnBluetoothEnabledFastSync()) return
         val savedCars = app.settingsRepository.getSavedCarsFastSync()
         if (savedCars.isEmpty()) return
 
@@ -112,7 +113,7 @@ class BluetoothReceiver : BroadcastReceiver() {
         val notification = NotificationCompat.Builder(context, ALERT_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_radar)
             .setContentTitle("SlowSole: „$carName“ erkannt")
-            .setContentText("Tippen zum Starten (für Vollautomatik Akku-Optimierung in Setup deaktivieren)")
+            .setContentText("Tippen zum Starten (für Vollautomatik Akku-Optimierung in den Optionen deaktivieren)")
             .setAutoCancel(true)
             .setContentIntent(openAppIntent)
             .build()

@@ -122,6 +122,12 @@ object PermissionAndSystemHelper {
         }
     }
 
+    fun openBluetoothSettings(context: Context) {
+        val intent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(intent) }
+    }
+
     fun openAppDetailsSettings(context: Context) {
         val intent = Intent(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
