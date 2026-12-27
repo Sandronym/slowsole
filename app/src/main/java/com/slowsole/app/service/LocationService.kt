@@ -187,10 +187,18 @@ class LocationService : Service() {
 
             requestLocationUpdatesForMode(GpsPowerMode.DRIVING)
 
-            // Purge expired 24h mobile cameras & retry queued OSM submissions gently on drive start
+            // Purge expired 24h mobile cameras & only retry OSM queue when uploads are explicitly enabled
+            val settingsAtStart = currentSettings
             launch(Dispatchers.IO) {
                 app.radarRepository.purgeExpiredMobileCameras()
-                app.radarRepository.retryPendingOsmSubmissions(currentSettings.osmContributorSignature)
+                if (settingsAtStart.allowOsmSubmissions) {
+                    app.radarRepository.retryPendingOsmSubmissions(
+                        contributorSignature = settingsAtStart.osmContributorSignature,
+                        allowOsmSubmission = true
+                    )
+                } else {
+                    app.radarRepository.discardPendingOsmSubmissions()
+                }
             }
 
             // Stage 1 offline "Hey Radar" standby ONLY during active drive

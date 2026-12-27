@@ -230,6 +230,7 @@ class TestTrackSimulator(
             fallbackLocation = fallbackLoc,
             currentRoadSpeedLimitKmh = currentSample.speedLimitKmh,
             contributorSignature = settings.osmContributorSignature,
+            allowOsmSubmission = false,
             isDemoMode = true
         )
 

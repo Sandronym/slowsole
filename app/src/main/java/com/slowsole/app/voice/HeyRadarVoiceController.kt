@@ -82,6 +82,12 @@ class HeyRadarVoiceController(
     private val voskMutex = Mutex()
     private val wakeTriggeredLatch = AtomicBoolean(false)
 
+    @Volatile
+    private var lastHandledSignature: String? = null
+
+    @Volatile
+    private var lastHandledAtMs: Long = 0L
+
     private var voskModel: Model? = null
     private var voskWakeService: SpeechService? = null
     private var voskCommandService: SpeechService? = null
@@ -259,7 +265,7 @@ class HeyRadarVoiceController(
         if (!sessionActive || jsonStr.isNullOrBlank()) return
         val text = runCatching { JSONObject(jsonStr).optString(key) }.getOrNull().orEmpty()
         if (text.isBlank()) return
-        if (GermanRadarCommandParser.isWakeWordPresent(text) && wakeTriggeredLatch.compareAndSet(false, true)) {
+        if (GermanRadarCommandParser.isExplicitWakePhrase(text) && wakeTriggeredLatch.compareAndSet(false, true)) {
             scope.launch {
                 voskMutex.withLock { stopWakeWordOnly() }
                 mainHandler.post { beginStage2CommandCapture() }
@@ -435,6 +441,31 @@ class HeyRadarVoiceController(
         )
         scope.launch {
             val parsed = GermanRadarCommandParser.parse(transcript, currentDefaultRadarType)
+            if (!parsed.isPlausibleRadarReport) {
+                _state.value = _state.value.copy(
+                    lastHeardTranscript = transcript,
+                    statusTextDe = "Kein Blitzer-Befehl erkannt – nichts gespeichert"
+                )
+                delay(900L)
+                resumeStandbyIfActive()
+                return@launch
+            }
+
+            // Guard against duplicate delivery from Vosk result/final callbacks or an echo loop.
+            val nowMs = System.currentTimeMillis()
+            val signature = "${parsed.radarType}|${parsed.placement}|${parsed.speedLimitKmh}|" +
+                transcript.trim().lowercase(Locale.GERMAN)
+            if (signature == lastHandledSignature && nowMs - lastHandledAtMs < 12_000L) {
+                _state.value = _state.value.copy(
+                    statusTextDe = "Befehl wurde gerade eben schon verarbeitet"
+                )
+                delay(700L)
+                resumeStandbyIfActive()
+                return@launch
+            }
+            lastHandledSignature = signature
+            lastHandledAtMs = nowMs
+
             val handler = commandHandler
             val confirmation = if (handler != null) {
                 runCatching { handler(parsed) }

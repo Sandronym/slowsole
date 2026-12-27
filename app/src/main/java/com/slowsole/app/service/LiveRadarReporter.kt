@@ -24,6 +24,7 @@ object LiveRadarReporter {
             fallbackLocation = latest,
             currentRoadSpeedLimitKmh = app.drivingStateHolder.state.value.currentSpeedLimitKmh,
             contributorSignature = settings.osmContributorSignature,
+            allowOsmSubmission = settings.allowOsmSubmissions,
             isDemoMode = false
         )
         return result.confirmationSpeechDe

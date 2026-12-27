@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -75,6 +76,80 @@ class RadarRepositoryTest {
         // Automatically purged at 24h + 1s
         nowMs += 61_000L
         assertEquals(0, repo.getActiveRadarsNear(lat2, lon2).size)
+    }
+
+    @Test
+    fun fixedRadar_withoutOsmConsent_staysLocalAndIsNotQueued() = runTest {
+        val nowMs = 1_700_000_000_000L
+        val radarDao = InMemoryRadarCameraDao()
+        val repo = RadarRepository(
+            radarDao = radarDao,
+            roadDao = InMemoryRoadSegmentDao(),
+            tileDao = InMemoryTileCacheDao(),
+            overpassClient = OverpassApiClient(),
+            osmNoteClient = OsmNoteSubmissionClient(),
+            mobileSyncGateway = LocalOnlyMobileRadarSyncGateway(),
+            clockMs = { nowMs }
+        )
+        val buffer = GpsBreadcrumbBuffer()
+        val p = GeoPoint(48.1400, 11.5800, bearingDegrees = 0f, speedKmh = 70f, timestampMs = nowMs)
+        buffer.record(p)
+        val cmd = GermanRadarCommandParser.parse("Hey Radar fester Blitzer in 100 m für 70 km/h")
+
+        val reported = repo.reportRadar(
+            command = cmd,
+            breadcrumbBuffer = buffer,
+            fallbackLocation = p,
+            currentRoadSpeedLimitKmh = 70,
+            contributorSignature = "SlowSoleTest",
+            allowOsmSubmission = false,
+            isDemoMode = false
+        )
+
+        assertEquals(RadarType.FIXED, reported.camera.type)
+        assertEquals(OsmSyncStatus.NOT_APPLICABLE, reported.camera.osmSyncStatus)
+        assertTrue(reported.camera.osmSyncMessage.orEmpty().contains("Nur lokal"))
+        assertTrue(reported.confirmationSpeechDe.contains("OSM-Upload aus"))
+        assertFalse(reported.confirmationSpeechDe.contains("übermittelt"))
+        assertTrue(radarDao.getPendingOsmSubmissions().isEmpty())
+        assertEquals(0, repo.retryPendingOsmSubmissions("SlowSoleTest", allowOsmSubmission = false))
+    }
+
+    @Test
+    fun discardingOldPendingQueue_preventsAccidentalLaterUpload() = runTest {
+        val nowMs = 1_700_000_000_000L
+        val radarDao = InMemoryRadarCameraDao()
+        val repo = RadarRepository(
+            radarDao = radarDao,
+            roadDao = InMemoryRoadSegmentDao(),
+            tileDao = InMemoryTileCacheDao(),
+            overpassClient = OverpassApiClient(),
+            osmNoteClient = OsmNoteSubmissionClient(),
+            mobileSyncGateway = LocalOnlyMobileRadarSyncGateway(),
+            clockMs = { nowMs }
+        )
+        val entity = RadarCameraEntity(
+            id = "old_pending",
+            latitude = 48.1,
+            longitude = 11.5,
+            speedLimitKmh = 50,
+            type = RadarType.FIXED.name,
+            source = com.slowsole.app.domain.model.RadarSource.USER_FIXED_OSM.name,
+            directionDegrees = 0f,
+            label = "Fester Blitzer",
+            tileKey = "0_0",
+            createdAtMs = nowMs,
+            expiresAtMs = null,
+            osmSyncStatus = OsmSyncStatus.PENDING.name,
+            osmNoteId = null,
+            osmSyncMessage = "Wird an OpenStreetMap gesendet..."
+        )
+        radarDao.upsert(entity)
+        assertEquals(1, radarDao.getPendingOsmSubmissions().size)
+
+        assertEquals(1, repo.discardPendingOsmSubmissions())
+        assertTrue(radarDao.getPendingOsmSubmissions().isEmpty())
+        assertEquals(OsmSyncStatus.NOT_APPLICABLE.name, radarDao.getAllActiveCameras(nowMs).single().osmSyncStatus)
     }
 
     @Test

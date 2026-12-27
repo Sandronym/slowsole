@@ -14,9 +14,11 @@ data class ParsedRadarCommand(
     val radarType: RadarType,
     val placement: RadarPlacementOffset,
     val speedLimitKmh: Int?,
-    val recognizedKeywords: Boolean
+    val recognizedKeywords: Boolean,
+    /** True only when the text really contains a radar report with at least one concrete detail. */
+    val isPlausibleRadarReport: Boolean = false
 ) {
-    fun buildGermanConfirmation(effectiveSpeedLimitKmh: Int?): String {
+    fun buildGermanConfirmation(effectiveSpeedLimitKmh: Int?, osmUploadEnabled: Boolean = true): String {
         val typeText = when (radarType) {
             RadarType.MOBILE -> "Mobiler Blitzer"
             RadarType.FIXED -> "Fester Blitzer"
@@ -29,9 +31,10 @@ data class ParsedRadarCommand(
             is RadarPlacementOffset.AheadMeters -> "${p.meters.toInt()} Meter voraus"
         }
         val speedText = effectiveSpeedLimitKmh?.let { " für Tempo $it" } ?: ""
-        val ttlText = when (radarType) {
-            RadarType.MOBILE -> ". Gültig für 24 Stunden."
-            else -> ". Lokal aktiv und an OpenStreetMap übermittelt."
+        val ttlText = when {
+            radarType == RadarType.MOBILE -> ". Gültig für 24 Stunden."
+            osmUploadEnabled -> ". Lokal aktiv und an OpenStreetMap übermittelt."
+            else -> ". Lokal aktiv gespeichert (OSM-Upload aus)."
         }
         return "$typeText $posText$speedText gespeichert$ttlText"
     }
@@ -107,6 +110,19 @@ object GermanRadarCommandParser {
         Regex("""(\d{2,3})\s*er\s*(?:zone|limit|blitzer|radar|schild)""", RegexOption.IGNORE_CASE)
     )
 
+    private val radarObjectRegex = Regex(
+        """\b(?:blitzer\w*|radar\w*|ampel\w*|rotlicht\w*|stativ\w*|anhänger\w*|anhaenger\w*|laser\w*|streckenradar\w*|abschnittskontrolle\w*|section\s*control|säule\w*|saeule\w*|starenkasten\w*|messstelle\w*|messung\w*|kontrolle\w*|kamera\w*|mobil\w*|fest\w*|stationär\w*|stationaer\w*)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val explicitTypeRegex = Regex(
+        """\b(?:ampel\w*|rotlicht\w*|streckenradar|section\s*control|abschnittskontrolle|mobil\w*|anhänger|anhaenger|stativ\w*|laser|polizei|blitzanhänger|temporär\w*|caddy|fest\w*|stationär\w*|stationaer\w*|säule|saeule|starenkasten|dauerhaft|fix\w*)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val hereDetailRegex = Regex(
+        """\b(?:hier|jetzt|vorne|vor\s+mir|vor\s+uns|voraus)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
     private val passedByRegex = Regex(
         """vorbei\s*gefahren|gerade\s+vorbei|daran\s+vorbei|dran\s+vorbei|passiert|hinter\s+mir|zurück""",
         RegexOption.IGNORE_CASE
@@ -121,6 +137,15 @@ object GermanRadarCommandParser {
         return Regex("""\b(?:hey|he|ey|ok|okay|hallo)?\s*(?:radar|rada|rader)\b""").containsMatchIn(norm)
     }
 
+    /**
+     * Strict wake check for the always-listening Vosk standby: requires an explicit wake prefix
+     * so ambient speech saying just "Radar" does not start command capture.
+     */
+    fun isExplicitWakePhrase(transcript: String): Boolean {
+        val norm = transcript.lowercase(Locale.GERMAN)
+        return Regex("""\b(?:hey|he|ey|ok|okay|hallo)\s+(?:radar|rada|rader)\b""").containsMatchIn(norm)
+    }
+
     fun parse(
         rawTranscript: String,
         defaultType: RadarType = RadarType.MOBILE
@@ -132,6 +157,9 @@ object GermanRadarCommandParser {
 
         // Strip leading wake phrase ("hey radar", "hey rada", etc.)
         text = wakePrefixRegex.replace(text, "").trim()
+        val hasRadarObject = radarObjectRegex.containsMatchIn(text)
+        val hasExplicitType = explicitTypeRegex.containsMatchIn(text)
+        val hasHereDetail = hereDetailRegex.containsMatchIn(text)
 
         // Drop filler words before numbers: "vor ca. 200 m" -> "vor 200 m"
         text = approxFillerRegex.replace(text, "")
@@ -152,12 +180,19 @@ object GermanRadarCommandParser {
             text.contains("hier") ||
             text.contains("jetzt")
 
+        val hasConcreteDetail = hasExplicitType ||
+            placement !is RadarPlacementOffset.Here ||
+            speedLimit != null ||
+            hasHereDetail
+        val plausible = hasRadarObject && hasConcreteDetail
+
         return ParsedRadarCommand(
             rawTranscript = rawTranscript.trim(),
             radarType = radarType,
             placement = placement,
             speedLimitKmh = speedLimit,
-            recognizedKeywords = recognized
+            recognizedKeywords = recognized,
+            isPlausibleRadarReport = plausible
         )
     }
 

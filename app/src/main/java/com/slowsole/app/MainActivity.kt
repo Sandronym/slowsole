@@ -268,6 +268,7 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
                                 cameras = cameras,
                                 cachedTiles = cachedTiles,
                                 osmCacheStatus = osmCacheStatus,
+                                allowOsmSubmission = settings.allowOsmSubmissions,
                                 onRefreshOsmNow = { viewModel.refreshOsmAroundCurrentPosition() },
                                 onClearOsmCache = { viewModel.clearOsmCache() },
                                 onAddManualRadar = { type, limit, label ->
@@ -302,6 +303,7 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
                                 onDownloadVoskModel = { viewModel.downloadVoskGermanModel() },
                                 onDeleteVoskModel = { viewModel.deleteVoskGermanModel() },
                                 onSetAutoFetchOsm = { viewModel.setAutoFetchOsm(it) },
+                                onSetAllowOsmSubmissions = { viewModel.setAllowOsmSubmissions(it) },
                                 onSetOsmSignature = { viewModel.setOsmSignature(it) },
                                 onSetShowDemoTab = { viewModel.setShowDemoTab(it) },
                                 onSetRgbModeEnabled = { viewModel.setRgbModeEnabled(it) },

@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -67,6 +68,13 @@ class SlowSoleViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             settings.collect { s ->
                 app.testTrackSimulator.updateSettings(s)
+            }
+        }
+        viewModelScope.launch {
+            val initial = app.settingsRepository.settingsFlow.first()
+            if (!initial.allowOsmSubmissions) {
+                // Upgrade safety: old test-phase queue entries must never be uploaded accidentally.
+                app.radarRepository.discardPendingOsmSubmissions()
             }
         }
     }
@@ -178,6 +186,7 @@ class SlowSoleViewModel(application: Application) : AndroidViewModel(application
                 fallbackLocation = loc,
                 currentRoadSpeedLimitKmh = speedLimitKmh ?: drivingState.value.currentSpeedLimitKmh,
                 contributorSignature = settings.value.osmContributorSignature,
+                allowOsmSubmission = settings.value.allowOsmSubmissions,
                 isDemoMode = false
             )
             _snackbarMessage.value = result.confirmationSpeechDe
@@ -196,6 +205,10 @@ class SlowSoleViewModel(application: Application) : AndroidViewModel(application
 
     fun retryOsmSubmission(camera: RadarCamera) {
         viewModelScope.launch {
+            if (!settings.value.allowOsmSubmissions) {
+                _snackbarMessage.value = "OSM-Upload ist in Optionen → OpenStreetMap ausgeschaltet"
+                return@launch
+            }
             val res = app.radarRepository.submitFixedCameraToOsm(camera, settings.value.osmContributorSignature)
             _snackbarMessage.value = res.fold(
                 onSuccess = { "Erfolgreich an OpenStreetMap gemeldet (Hinweis #$it)" },
@@ -244,6 +257,19 @@ class SlowSoleViewModel(application: Application) : AndroidViewModel(application
     fun setVoiceStandbyEnabled(enabled: Boolean) = viewModelScope.launch { app.settingsRepository.setVoiceStandbyEnabled(enabled) }
     fun setDefaultReportedRadarType(type: RadarType) = viewModelScope.launch { app.settingsRepository.setDefaultReportedRadarType(type) }
     fun setAutoFetchOsm(enabled: Boolean) = viewModelScope.launch { app.settingsRepository.setAutoFetchOsmEnabled(enabled) }
+    fun setAllowOsmSubmissions(enabled: Boolean) = viewModelScope.launch {
+        app.settingsRepository.setAllowOsmSubmissions(enabled)
+        if (!enabled) {
+            val discarded = app.radarRepository.discardPendingOsmSubmissions()
+            _snackbarMessage.value = if (discarded > 0) {
+                "OSM-Upload aus – $discarded offene Meldungen bleiben lokal"
+            } else {
+                "OSM-Upload aus – feste Blitzer bleiben nur lokal"
+            }
+        } else {
+            _snackbarMessage.value = "OSM-Upload an – feste Blitzer werden an OpenStreetMap gemeldet"
+        }
+    }
     fun setOsmSignature(sig: String) = viewModelScope.launch { app.settingsRepository.setOsmContributorSignature(sig) }
     fun setShowDemoTab(enabled: Boolean) = viewModelScope.launch { app.settingsRepository.setShowDemoTab(enabled) }
     fun setRgbModeEnabled(enabled: Boolean) = viewModelScope.launch { app.settingsRepository.setRgbModeEnabled(enabled) }

@@ -41,7 +41,7 @@ enum class RadarType(val displayNameDe: String) {
 
 enum class RadarSource(val displayNameDe: String) {
     OSM("OpenStreetMap"),
-    USER_FIXED_OSM("Gemeldet (OSM)"),
+    USER_FIXED_OSM("Eigenmeldung (fest)"),
     USER_MOBILE_24H("Lokal (24h)"),
     DEMO("Teststrecke")
 }

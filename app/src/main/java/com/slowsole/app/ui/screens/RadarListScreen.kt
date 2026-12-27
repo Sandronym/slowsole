@@ -68,7 +68,7 @@ import com.slowsole.app.ui.util.PermissionAndSystemHelper
 private enum class RadarFilter(val labelDe: String) {
     ALL("Alle"),
     MOBILE("Mobil (24h)"),
-    FIXED("Fest (OSM)"),
+    FIXED("Fest"),
     PENDING_OSM("OSM offen")
 }
 
@@ -78,6 +78,7 @@ fun RadarListScreen(
     cameras: List<RadarCamera>,
     cachedTiles: List<TileCacheEntity>,
     osmCacheStatus: OsmCacheStatus,
+    allowOsmSubmission: Boolean,
     onRefreshOsmNow: () -> Unit,
     onClearOsmCache: () -> Unit,
     onAddManualRadar: (RadarType, Int?, String) -> Unit,
@@ -184,6 +185,15 @@ fun RadarListScreen(
                         text = osmCacheStatus.lastSyncMessage,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurface.copy(alpha = 0.72f)
+                    )
+                    Text(
+                        text = if (allowOsmSubmission) {
+                            "OSM-Upload aktiv: Feste Blitzer werden an OpenStreetMap gemeldet."
+                        } else {
+                            "OSM-Upload aus: Meldungen bleiben nur auf diesem Gerät."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.infoText
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
@@ -310,6 +320,7 @@ fun RadarListScreen(
             items(filtered, key = { it.id }) { camera ->
                 RadarCameraRow(
                     camera = camera,
+                    allowOsmSubmission = allowOsmSubmission,
                     onRetryOsm = { onRetryOsmSync(camera) },
                     onOpenOnOsm = {
                         val url = camera.osmNoteId?.let { "https://www.openstreetmap.org/note/$it" }
@@ -324,6 +335,7 @@ fun RadarListScreen(
 
     if (showAddDialog) {
         AddRadarDialog(
+            allowOsmSubmission = allowOsmSubmission,
             onDismiss = { showAddDialog = false },
             onConfirm = { type, limit, label ->
                 showAddDialog = false
@@ -336,6 +348,7 @@ fun RadarListScreen(
 @Composable
 private fun RadarCameraRow(
     camera: RadarCamera,
+    allowOsmSubmission: Boolean,
     onRetryOsm: () -> Unit,
     onOpenOnOsm: () -> Unit,
     onDelete: () -> Unit
@@ -349,7 +362,7 @@ private fun RadarCameraRow(
         "Löscht sich automatisch in ${hours} Std. ${mins} Min."
     }
 
-    val canRetryOsm = camera.source == RadarSource.USER_FIXED_OSM &&
+    val canRetryOsm = allowOsmSubmission && camera.source == RadarSource.USER_FIXED_OSM &&
         (camera.osmSyncStatus == OsmSyncStatus.FAILED || camera.osmSyncStatus == OsmSyncStatus.PENDING)
 
     Card(
@@ -456,6 +469,7 @@ private fun RadarCameraRow(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AddRadarDialog(
+    allowOsmSubmission: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (RadarType, Int?, String) -> Unit
 ) {
@@ -469,7 +483,11 @@ private fun AddRadarDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Mobil verschwindet nach 24 Std. automatisch. Fest wird sofort lokal aktiv & an OpenStreetMap gemeldet.",
+                    text = if (allowOsmSubmission) {
+                        "Mobil verschwindet nach 24 Std. automatisch. Fest wird sofort lokal aktiv gespeichert und an OpenStreetMap gemeldet."
+                    } else {
+                        "Mobil verschwindet nach 24 Std. automatisch. Fest wird nur lokal gespeichert (OSM-Upload ist in den Optionen aus)."
+                    },
                     style = MaterialTheme.typography.bodySmall
                 )
                 FlowRow(
@@ -484,7 +502,7 @@ private fun AddRadarDialog(
                     FilterChip(
                         selected = selectedType == RadarType.FIXED,
                         onClick = { selectedType = RadarType.FIXED },
-                        label = { Text("Fest (OSM)") }
+                        label = { Text("Fest") }
                     )
                     FilterChip(
                         selected = selectedType == RadarType.RED_LIGHT,

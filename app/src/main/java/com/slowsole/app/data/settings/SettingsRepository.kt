@@ -52,6 +52,8 @@ data class UserSettings(
     val voiceStandbyEnabled: Boolean = true,
     val defaultReportedRadarType: RadarType = RadarType.MOBILE,
     val autoFetchOsmEnabled: Boolean = true,
+    /** Test-phase safety switch: uploads to OpenStreetMap are opt-in and off by default. */
+    val allowOsmSubmissions: Boolean = false,
     val osmCacheMaxAgeHours: Int = 72,
     val osmContributorSignature: String = "SlowSole",
     val showDemoTab: Boolean = true,
@@ -91,6 +93,7 @@ class SettingsRepository(private val context: Context) {
             defaultReportedRadarType = prefs[KEY_DEFAULT_RADAR_TYPE]?.let { runCatching { RadarType.valueOf(it) }.getOrNull() }
                 ?: RadarType.MOBILE,
             autoFetchOsmEnabled = prefs[KEY_AUTO_FETCH_OSM] ?: true,
+            allowOsmSubmissions = prefs[KEY_ALLOW_OSM_SUBMISSIONS] ?: false,
             osmCacheMaxAgeHours = prefs[KEY_OSM_CACHE_HOURS] ?: 72,
             osmContributorSignature = prefs[KEY_OSM_SIGNATURE] ?: "SlowSole",
             showDemoTab = prefs[KEY_SHOW_DEMO_TAB] ?: true,
@@ -158,6 +161,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setVoiceStandbyEnabled(enabled: Boolean) = update { it[KEY_VOICE_STANDBY] = enabled }
     suspend fun setDefaultReportedRadarType(type: RadarType) = update { it[KEY_DEFAULT_RADAR_TYPE] = type.name }
     suspend fun setAutoFetchOsmEnabled(enabled: Boolean) = update { it[KEY_AUTO_FETCH_OSM] = enabled }
+    suspend fun setAllowOsmSubmissions(enabled: Boolean) = update { it[KEY_ALLOW_OSM_SUBMISSIONS] = enabled }
     suspend fun setOsmContributorSignature(sig: String) = update { it[KEY_OSM_SIGNATURE] = sig.trim().ifBlank { "SlowSole" } }
     suspend fun setShowDemoTab(enabled: Boolean) = update { it[KEY_SHOW_DEMO_TAB] = enabled }
     suspend fun setRgbModeEnabled(enabled: Boolean) = update { it[KEY_RGB_MODE] = enabled }
@@ -187,6 +191,7 @@ class SettingsRepository(private val context: Context) {
         private val KEY_VOICE_STANDBY = booleanPreferencesKey("voice_standby")
         private val KEY_DEFAULT_RADAR_TYPE = stringPreferencesKey("default_radar_type")
         private val KEY_AUTO_FETCH_OSM = booleanPreferencesKey("auto_fetch_osm")
+        private val KEY_ALLOW_OSM_SUBMISSIONS = booleanPreferencesKey("allow_osm_submissions")
         private val KEY_OSM_CACHE_HOURS = intPreferencesKey("osm_cache_hours")
         private val KEY_OSM_SIGNATURE = stringPreferencesKey("osm_signature")
         private val KEY_SHOW_DEMO_TAB = booleanPreferencesKey("show_demo_tab")

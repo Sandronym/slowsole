@@ -124,6 +124,94 @@ fun SettingsScreen(
     onDownloadVoskModel: () -> Unit,
     onDeleteVoskModel: () -> Unit,
     onSetAutoFetchOsm: (Boolean) -> Unit,
+    onSetAllowOsmSubmissions: (Boolean) -> Unit,
+    onSetOsmSignature: (String) -> Unit,
+    onSetShowDemoTab: (Boolean) -> Unit,
+    onSetRgbModeEnabled: (Boolean) -> Unit,
+    onExitRgbMode: () -> Unit,
+    onResetThemePalettes: () -> Unit
+) {
+    val colors = slowSoleColors
+    val neutralScheme = MaterialTheme.colorScheme.copy(
+        primary = colors.neutral,
+        onPrimary = colors.onNeutral,
+        primaryContainer = colors.neutral,
+        onPrimaryContainer = colors.onNeutral,
+        secondary = colors.neutral,
+        onSecondary = colors.onNeutral,
+        secondaryContainer = colors.neutral,
+        onSecondaryContainer = colors.onNeutral,
+        tertiary = colors.neutral,
+        onTertiary = colors.onNeutral,
+        surfaceVariant = colors.neutral,
+        onSurfaceVariant = colors.onNeutral,
+        outline = colors.neutralBorder,
+        outlineVariant = colors.neutralBorder.copy(alpha = 0.55f)
+    )
+    MaterialTheme(colorScheme = neutralScheme) {
+        SettingsScreenContent(
+            settings = settings,
+            permissions = permissions,
+            pairedDevices = pairedDevices,
+            voskModelState = voskModelState,
+            onSetThemeMode = onSetThemeMode,
+            onSetAutoStartOnBluetooth = onSetAutoStartOnBluetooth,
+            onToggleCarDevice = onToggleCarDevice,
+            onRefreshStatus = onRefreshStatus,
+            onSetGeneralThreshold = onSetGeneralThreshold,
+            onSetRadarThreshold = onSetRadarThreshold,
+            onSetRadarDistance = onSetRadarDistance,
+            onSetEnableOverlay = onSetEnableOverlay,
+            onSetEnableVibration = onSetEnableVibration,
+            onSetEnableSound = onSetEnableSound,
+            onSetStage1Sound = onSetStage1Sound,
+            onSetStage2Sound = onSetStage2Sound,
+            onPreviewSound = onPreviewSound,
+            onSetAudioOutput = onSetAudioOutput,
+            onTestAudioRouting = onTestAudioRouting,
+            onSetVoiceStandby = onSetVoiceStandby,
+            onSetDefaultRadarType = onSetDefaultRadarType,
+            onDownloadVoskModel = onDownloadVoskModel,
+            onDeleteVoskModel = onDeleteVoskModel,
+            onSetAutoFetchOsm = onSetAutoFetchOsm,
+            onSetAllowOsmSubmissions = onSetAllowOsmSubmissions,
+            onSetOsmSignature = onSetOsmSignature,
+            onSetShowDemoTab = onSetShowDemoTab,
+            onSetRgbModeEnabled = onSetRgbModeEnabled,
+            onExitRgbMode = onExitRgbMode,
+            onResetThemePalettes = onResetThemePalettes
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SettingsScreenContent(
+    settings: UserSettings,
+    permissions: S24PermissionChecklist,
+    pairedDevices: List<CarBluetoothDevice>,
+    voskModelState: VoskModelState,
+    onSetThemeMode: (ThemeMode) -> Unit,
+    onSetAutoStartOnBluetooth: (Boolean) -> Unit,
+    onToggleCarDevice: (CarBluetoothDevice) -> Unit,
+    onRefreshStatus: () -> Unit,
+    onSetGeneralThreshold: (Double) -> Unit,
+    onSetRadarThreshold: (Double) -> Unit,
+    onSetRadarDistance: (Double) -> Unit,
+    onSetEnableOverlay: (Boolean) -> Unit,
+    onSetEnableVibration: (Boolean) -> Unit,
+    onSetEnableSound: (Boolean) -> Unit,
+    onSetStage1Sound: (String) -> Unit,
+    onSetStage2Sound: (String) -> Unit,
+    onPreviewSound: (String) -> Unit,
+    onSetAudioOutput: (AudioOutputMode) -> Unit,
+    onTestAudioRouting: () -> Unit,
+    onSetVoiceStandby: (Boolean) -> Unit,
+    onSetDefaultRadarType: (RadarType) -> Unit,
+    onDownloadVoskModel: () -> Unit,
+    onDeleteVoskModel: () -> Unit,
+    onSetAutoFetchOsm: (Boolean) -> Unit,
+    onSetAllowOsmSubmissions: (Boolean) -> Unit,
     onSetOsmSignature: (String) -> Unit,
     onSetShowDemoTab: (Boolean) -> Unit,
     onSetRgbModeEnabled: (Boolean) -> Unit,
@@ -200,7 +288,6 @@ fun SettingsScreen(
             icon = Icons.Default.Palette,
             title = "Darstellung",
             subtitle = "$themeLabel · Demo-Tab ${if (settings.showDemoTab) "an" else "aus"}",
-            field = ThemeField.PRIMARY,
             onClick = { activeDialog = SettingsDialog.DESIGN },
             info = InfoContent(
                 "Darstellung",
@@ -213,8 +300,6 @@ fun SettingsScreen(
             icon = Icons.Default.Bluetooth,
             title = "Auto & Bluetooth",
             subtitle = "Autostart ${if (settings.autoStartOnBluetoothEnabled) "an" else "aus"} · ${settings.savedCarDevices.size} Auto(s)",
-            subtitlePartColor = if (settings.autoStartOnBluetoothEnabled) colors.okText else null,
-            field = ThemeField.SECONDARY,
             onClick = { activeDialog = SettingsDialog.AUTO },
             info = InfoContent(
                 "Auto-Start per Bluetooth",
@@ -228,7 +313,6 @@ fun SettingsScreen(
             icon = Icons.Default.Speed,
             title = "Warnungen",
             subtitle = "${settings.generalThresholdPercent.roundToInt()} % · ${settings.radarThresholdPercent.roundToInt()} % Radar",
-            field = ThemeField.WARNING,
             onClick = { activeDialog = SettingsDialog.WARNINGS },
             info = InfoContent(
                 "Warn-Schwellwerte & Kanäle",
@@ -243,7 +327,6 @@ fun SettingsScreen(
             icon = Icons.AutoMirrored.Filled.VolumeUp,
             title = "Töne & Audio",
             subtitle = audioSummary(settings),
-            field = ThemeField.SECONDARY,
             onClick = { activeDialog = SettingsDialog.AUDIO },
             info = InfoContent(
                 "Warntöne & Audio-Ausgang",
@@ -262,7 +345,6 @@ fun SettingsScreen(
             icon = Icons.Default.Mic,
             title = "Spracheingabe",
             subtitle = if (settings.voiceStandbyEnabled) "„Hey Radar“ an" else "„Hey Radar“ aus",
-            field = ThemeField.NEUTRAL,
             onClick = { activeDialog = SettingsDialog.VOICE },
             info = InfoContent(
                 "Spracheingabe „Hey Radar …“",
@@ -277,8 +359,6 @@ fun SettingsScreen(
             icon = Icons.Default.AutoAwesome,
             title = "Gemini-Automatik",
             subtitle = if (permissions.geminiAccessibilityEnabled) "Aktiv" else "Nicht aktiv",
-            subtitlePartColor = if (permissions.geminiAccessibilityEnabled) colors.okText else colors.warningText,
-            field = ThemeField.SECONDARY,
             onClick = { activeDialog = SettingsDialog.GEMINI },
             info = InfoContent(
                 "Gemini-Automatik",
@@ -293,8 +373,6 @@ fun SettingsScreen(
             icon = Icons.Default.Lock,
             title = "Berechtigungen",
             subtitle = if (missingPermissions == 0) "Alle erteilt" else "$missingPermissions von 6 offen",
-            subtitlePartColor = if (missingPermissions == 0) colors.okText else colors.warningText,
-            field = ThemeField.NEUTRAL,
             onClick = { activeDialog = SettingsDialog.PERMISSIONS },
             info = InfoContent(
                 "Berechtigungen",
@@ -309,8 +387,6 @@ fun SettingsScreen(
             icon = Icons.Default.BatteryChargingFull,
             title = "Akku & Standby",
             subtitle = if (permissions.batteryOptimizationIgnored) "Nicht eingeschränkt" else "Optimiert – prüfen",
-            subtitlePartColor = if (permissions.batteryOptimizationIgnored) colors.okText else colors.warningText,
-            field = ThemeField.SURFACE,
             onClick = { activeDialog = SettingsDialog.BATTERY },
             info = InfoContent(
                 "Akku & „Tiefer Standby“",
@@ -324,14 +400,19 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxWidth(),
             icon = Icons.Default.Map,
             title = "OpenStreetMap",
-            subtitle = if (settings.autoFetchOsmEnabled) "Kachel-Abruf automatisch · Signatur ${settings.osmContributorSignature}" else "Kachel-Abruf aus",
-            field = ThemeField.INFO,
+            subtitle = buildString {
+                append(if (settings.autoFetchOsmEnabled) "Kacheln automatisch" else "Kachel-Abruf aus")
+                append(" · OSM-Upload ")
+                append(if (settings.allowOsmSubmissions) "an" else "aus")
+            },
             onClick = { activeDialog = SettingsDialog.OSM },
             info = InfoContent(
                 "OpenStreetMap",
-                "Tempolimits und feste Blitzer werden in ca. 15×15-km-Kacheln über die Overpass API geladen und lokal in Room gespeichert, " +
-                    "damit Tunnel und Funklöcher zuverlässig überbrückt werden. Feste Blitzer werden zusätzlich als OSM-Hinweis gemeldet; " +
-                    "offline landen Meldungen in einer Warteschlange. Die Signatur erscheint an deinen OSM-Beiträgen."
+                "Lesezugriff: Tempolimits und feste Blitzer werden in ca. 15×15-km-Kacheln über die Overpass API geladen und lokal in Room gespeichert, " +
+                    "damit Tunnel und Funklöcher zuverlässig überbrückt werden.\n\n" +
+                    "Schreibzugriff (standardmäßig aus): Nur wenn „Feste Blitzer an OpenStreetMap senden“ eingeschaltet ist, " +
+                    "werden eigene feste Meldungen als OSM-Hinweis übermittelt; ohne Netz landen sie in der Warteschlange. " +
+                    "Bei ausgeschaltetem Upload bleiben alle Meldungen ausschließlich lokal. Die Signatur erscheint an deinen OSM-Beiträgen."
             ),
             onInfo = { infoDialog = it }
         )
@@ -691,7 +772,7 @@ fun SettingsScreen(
                 FilterChip(
                     selected = settings.defaultReportedRadarType == RadarType.FIXED,
                     onClick = { onSetDefaultRadarType(RadarType.FIXED) },
-                    label = { Text("Fest (OSM)", maxLines = 1) },
+                    label = { Text("Fest", maxLines = 1) },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -746,7 +827,7 @@ fun SettingsScreen(
                         Text(
                             text = "Installiert & einsatzbereit",
                             style = MaterialTheme.typography.bodySmall,
-                            color = colors.okText,
+                            color = colors.onNeutral,
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedButton(
@@ -790,7 +871,7 @@ fun SettingsScreen(
                     "Inaktiv. Aktiviere SlowSole unter Android-Einstellungen → Bedienungshilfen (bzw. „Bildschirmleser“)."
                 },
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (permissions.geminiAccessibilityEnabled) colors.okText else MaterialTheme.colorScheme.onSurface
+                color = if (permissions.geminiAccessibilityEnabled) colors.onNeutral else MaterialTheme.colorScheme.onSurface
             )
             Button(
                 onClick = { PermissionAndSystemHelper.openAccessibilitySettings(context) },
@@ -914,7 +995,7 @@ fun SettingsScreen(
                     "SlowSole ist noch optimiert – der Bluetooth-Autostart kann blockiert werden."
                 },
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (permissions.batteryOptimizationIgnored) colors.okText else MaterialTheme.colorScheme.onSurface
+                color = if (permissions.batteryOptimizationIgnored) colors.onNeutral else MaterialTheme.colorScheme.onSurface
             )
             Button(
                 onClick = { PermissionAndSystemHelper.openBatteryOptimizationSettings(context) },
@@ -939,14 +1020,30 @@ fun SettingsScreen(
             title = "OpenStreetMap",
             info = InfoContent(
                 "OpenStreetMap",
-                "Tempolimits und feste Blitzer werden über die Overpass API in ca. 15×15-km-Kacheln geladen und lokal in Room gespeichert. " +
-                    "Nachbarkacheln werden vorab geladen, damit Tunnel und Funklöcher überbrückt werden. " +
-                    "Feste Blitzer werden sofort lokal aktiviert und zusätzlich als OSM-Hinweis gemeldet; ohne Netz bleiben Meldungen in der Warteschlange. " +
+                "Tempolimits und feste Blitzer werden über die Overpass API in ca. 15×15-km-Kacheln gelesen und lokal in Room gespeichert. " +
+                    "Nachbarkacheln werden vorab geladen, damit Tunnel und Funklöcher überbrückt werden.\n\n" +
+                    "Der OSM-Upload ist standardmäßig ausgeschaltet (Testphase): Feste Blitzer werden dann nur lokal aktiviert. " +
+                    "Erst mit eingeschaltetem Schalter werden neue feste Meldungen als OSM-Hinweis gesendet; ohne Netz landen sie in der Warteschlange. " +
                     "Die Signatur wird an OSM-Beiträge angehängt."
             ),
             onDismiss = { activeDialog = null },
             onInfo = { infoDialog = it }
         ) {
+            CompactSwitchRow(
+                title = "Feste Blitzer an OpenStreetMap senden",
+                checked = settings.allowOsmSubmissions,
+                onCheckedChange = onSetAllowOsmSubmissions
+            )
+            Text(
+                text = if (settings.allowOsmSubmissions) {
+                    "Aktiv: Neue feste Blitzer werden als OSM-Hinweis übermittelt (auch offline vorgemerkt)."
+                } else {
+                    "Aus (Testphase): Alle Meldungen bleiben nur auf diesem Gerät, es wird nichts an OpenStreetMap gesendet."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            HorizontalDivider(color = colors.neutralBorder.copy(alpha = 0.4f))
             CompactSwitchRow(
                 title = "Automatischer 15×15-km-Kachel-Abruf",
                 checked = settings.autoFetchOsmEnabled,
@@ -1009,21 +1106,19 @@ private fun RgbModeCard(
     onInfo: () -> Unit
 ) {
     val colors = slowSoleColors
-    val primaryBg = colors.palette.color(ThemeField.PRIMARY, RgbPart.BACKGROUND)
-    val primaryBorder = colors.palette.color(ThemeField.PRIMARY, RgbPart.BORDER)
-    val primaryText = colors.palette.color(ThemeField.PRIMARY, RgbPart.TEXT)
-    val primaryIcon = colors.palette.color(ThemeField.PRIMARY, RgbPart.ICON)
-    val okBg = colors.palette.color(ThemeField.OK, RgbPart.BACKGROUND)
-    val okText = colors.palette.color(ThemeField.OK, RgbPart.TEXT)
+    val neutralBg = colors.palette.color(ThemeField.NEUTRAL, RgbPart.BACKGROUND)
+    val neutralBorder = colors.palette.color(ThemeField.NEUTRAL, RgbPart.BORDER)
+    val neutralText = colors.palette.color(ThemeField.NEUTRAL, RgbPart.TEXT)
+    val neutralIcon = colors.palette.color(ThemeField.NEUTRAL, RgbPart.ICON)
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .rgbField(ThemeField.PRIMARY, RgbPart.BACKGROUND),
+            .rgbField(ThemeField.NEUTRAL, RgbPart.BACKGROUND),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
-            containerColor = lerp(colors.surface, primaryBg, if (active) 0.20f else 0.08f)
+            containerColor = lerp(colors.surface, neutralBg, if (active) 0.26f else 0.12f)
         ),
-        border = BorderStroke(1.5.dp, primaryBorder)
+        border = BorderStroke(1.dp, neutralBorder.copy(alpha = 0.8f))
     ) {
         Column(
             modifier = Modifier
@@ -1038,23 +1133,23 @@ private fun RgbModeCard(
                 Icon(
                     imageVector = Icons.Default.Palette,
                     contentDescription = null,
-                    tint = primaryIcon,
+                    tint = neutralIcon,
                     modifier = Modifier
                         .size(24.dp)
-                        .rgbField(ThemeField.PRIMARY, RgbPart.ICON)
+                        .rgbField(ThemeField.NEUTRAL, RgbPart.ICON)
                 )
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "RGB-Modus",
                         fontWeight = FontWeight.Bold,
-                        color = primaryText,
-                        modifier = Modifier.rgbField(ThemeField.PRIMARY, RgbPart.TEXT)
+                        color = neutralText,
+                        modifier = Modifier.rgbField(ThemeField.NEUTRAL, RgbPart.TEXT)
                     )
                     Text(
                         text = if (active) "Aktiv – Oberflächen sind inaktiv" else "Farben frei anpassen",
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (active) okText else primaryText.copy(alpha = 0.78f)
+                        color = neutralText.copy(alpha = 0.78f)
                     )
                 }
                 InfoIcon(onClick = onInfo)
@@ -1063,7 +1158,7 @@ private fun RgbModeCard(
                 Text(
                     text = "Tippe auf Flächen, Texte, Rahmen oder Icons. Tabs wechselst du durch Wischen.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = primaryText
+                    color = neutralText
                 )
                 Button(
                     onClick = onExit,
@@ -1072,8 +1167,8 @@ private fun RgbModeCard(
                         .rgbAction(onClick = onExit),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                        containerColor = okBg,
-                        contentColor = okText
+                        containerColor = neutralBg,
+                        contentColor = neutralText
                     )
                 ) {
                     Text("RGB beenden & Einstellungen speichern", maxLines = 1, fontWeight = FontWeight.Bold)
@@ -1083,11 +1178,11 @@ private fun RgbModeCard(
                     onClick = onStart,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .rgbField(ThemeField.PRIMARY, RgbPart.BACKGROUND),
+                        .rgbField(ThemeField.NEUTRAL, RgbPart.BACKGROUND),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                        containerColor = primaryBg,
-                        contentColor = primaryText
+                        containerColor = neutralBg,
+                        contentColor = neutralText
                     )
                 ) {
                     Text("RGB-Modus starten", maxLines = 1)
@@ -1103,13 +1198,12 @@ private fun SettingsTile(
     icon: ImageVector,
     title: String,
     subtitle: String,
-    field: ThemeField,
     onClick: () -> Unit,
     info: InfoContent,
-    onInfo: (InfoContent) -> Unit,
-    subtitlePartColor: Color? = null
+    onInfo: (InfoContent) -> Unit
 ) {
     val colors = slowSoleColors
+    val field = ThemeField.NEUTRAL
     val fieldBg = colors.palette.color(field, RgbPart.BACKGROUND)
     val fieldBorder = colors.palette.color(field, RgbPart.BORDER)
     val fieldText = colors.palette.color(field, RgbPart.TEXT)
@@ -1119,8 +1213,8 @@ private fun SettingsTile(
             .rgbField(field, RgbPart.BACKGROUND)
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = lerp(colors.surface, fieldBg, 0.10f)),
-        border = BorderStroke(1.dp, fieldBorder.copy(alpha = 0.7f))
+        colors = CardDefaults.cardColors(containerColor = lerp(colors.surface, fieldBg, 0.12f)),
+        border = BorderStroke(1.dp, fieldBorder.copy(alpha = 0.65f))
     ) {
         Row(
             modifier = Modifier
@@ -1150,7 +1244,7 @@ private fun SettingsTile(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = subtitlePartColor ?: fieldText.copy(alpha = 0.78f),
+                    color = fieldText.copy(alpha = 0.72f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.rgbField(field, RgbPart.TEXT)
@@ -1241,9 +1335,9 @@ private fun CompactSliderSetting(
         onValueChange = onChange,
         valueRange = range,
         colors = SliderDefaults.colors(
-            thumbColor = colors.primary,
-            activeTrackColor = colors.primary,
-            inactiveTrackColor = colors.onSurface.copy(alpha = 0.28f),
+            thumbColor = colors.neutralIcon,
+            activeTrackColor = colors.neutralIcon,
+            inactiveTrackColor = colors.onSurface.copy(alpha = 0.24f),
             activeTickColor = Color.Transparent,
             inactiveTickColor = Color.Transparent
         )
@@ -1327,13 +1421,13 @@ private fun CarsDialog(
                     Text(
                         text = device.name,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                        color = if (isSelected) colors.okText else MaterialTheme.colorScheme.onSurface,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
                     if (isSelected) {
-                        Text("OK", style = MaterialTheme.typography.labelMedium, color = colors.okText)
+                        Text("OK", style = MaterialTheme.typography.labelMedium, color = colors.onNeutral)
                     }
                 }
             }
@@ -1368,11 +1462,11 @@ private fun CarDeviceBadge(
     Surface(
         modifier = Modifier.clickable(onClick = onClick),
         shape = RoundedCornerShape(50),
-        color = if (active) colors.primary.copy(alpha = 0.2f) else colors.inactive,
-        contentColor = if (active) colors.onPrimary else colors.onInactive,
+        color = if (active) colors.neutral else colors.inactive,
+        contentColor = if (active) colors.onNeutral else colors.onInactive,
         border = BorderStroke(
             width = 1.dp,
-            color = if (active) colors.primaryBorder else colors.inactiveBorder
+            color = if (active) colors.neutralBorder else colors.inactiveBorder
         )
     ) {
         Row(
@@ -1413,7 +1507,7 @@ private fun PermissionStepRow(
         Icon(
             imageVector = if (granted) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
             contentDescription = null,
-            tint = if (granted) colors.okIcon else colors.warningIcon,
+            tint = if (granted) colors.neutralIcon else colors.inactiveIcon,
             modifier = Modifier.size(20.dp)
         )
         Spacer(Modifier.width(8.dp))
@@ -1438,7 +1532,7 @@ private fun PermissionStepRow(
             Text(
                 text = "OK",
                 style = MaterialTheme.typography.labelMedium,
-                color = colors.okText,
+                color = colors.onNeutral,
                 fontWeight = FontWeight.Bold
             )
         }

@@ -2,6 +2,7 @@ package com.slowsole.app.domain.voice
 
 import com.slowsole.app.domain.model.RadarType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -68,6 +69,57 @@ class GermanRadarCommandParserTest {
         assertEquals(RadarType.MOBILE, parsed.radarType)
         assertEquals(RadarPlacementOffset.BehindMeters(50.0), parsed.placement)
         assertEquals(null, parsed.speedLimitKmh)
+    }
+
+    @Test
+    fun validCommands_areMarkedPlausible() {
+        assertTrue(
+            GermanRadarCommandParser.parse(
+                "hey rada mobiler Blitzer vor 100 m ich bin gerade daran vorbeigefahren für 100 kmh"
+            ).isPlausibleRadarReport
+        )
+        assertTrue(
+            GermanRadarCommandParser.parse("Hey Radar fester Blitzer in 200 Metern für 70 km/h").isPlausibleRadarReport
+        )
+        assertTrue(GermanRadarCommandParser.parse("Hey Radar Ampelblitzer hier bei 50").isPlausibleRadarReport)
+        assertTrue(GermanRadarCommandParser.parse("Neuer Blitzer vor ca. 200m für 100kmh").isPlausibleRadarReport)
+        assertTrue(GermanRadarCommandParser.parse("Hey Radar mobil vor 100 m für 50").isPlausibleRadarReport)
+        assertTrue(GermanRadarCommandParser.parse("Hey Radar fest 100 m zurück").isPlausibleRadarReport)
+    }
+
+    @Test
+    fun noiseWakeOnlyAndChatter_areNotPlausibleReports() {
+        listOf(
+            "",
+            "hey radar",
+            "hey radar wie geht es dir",
+            "hey radar der blitzer war kaputt",
+            "hey radar der blitzer da war kaputt",
+            "hey radar das auto ist schnell",
+            "das radar war kaputt",
+            "guten morgen",
+            "okay danke",
+            "und dann sind wir nach hause gefahren"
+        ).forEach { text ->
+            assertFalse("Should reject: $text", GermanRadarCommandParser.parse(text).isPlausibleRadarReport)
+        }
+    }
+
+    @Test
+    fun explicitWakePhrase_requiresPrefix() {
+        assertTrue(GermanRadarCommandParser.isExplicitWakePhrase("Hey Radar mobiler Blitzer"))
+        assertTrue(GermanRadarCommandParser.isExplicitWakePhrase("hey rada"))
+        assertTrue(GermanRadarCommandParser.isExplicitWakePhrase("okay radar"))
+        assertFalse(GermanRadarCommandParser.isExplicitWakePhrase("das radar war kaputt"))
+        assertFalse(GermanRadarCommandParser.isExplicitWakePhrase("radar"))
+    }
+
+    @Test
+    fun fixedConfirmation_withoutOsmUpload_saysLocalOnly() {
+        val parsed = GermanRadarCommandParser.parse("Hey Radar fester Blitzer in 200 Metern für 70 km/h")
+        val tts = parsed.buildGermanConfirmation(parsed.speedLimitKmh, osmUploadEnabled = false)
+        assertTrue(tts.contains("OSM-Upload aus"))
+        assertFalse(tts.contains("übermittelt"))
     }
 }
 

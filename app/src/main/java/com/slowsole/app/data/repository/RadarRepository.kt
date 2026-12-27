@@ -267,6 +267,7 @@ class RadarRepository(
         fallbackLocation: GeoPoint,
         currentRoadSpeedLimitKmh: Int?,
         contributorSignature: String,
+        allowOsmSubmission: Boolean = false,
         isDemoMode: Boolean = false
     ): ReportedRadarResult {
         val targetPoint = when (val placement = command.placement) {
@@ -287,7 +288,7 @@ class RadarRepository(
             else -> RadarSource.USER_FIXED_OSM
         }
         val initialOsmStatus = when {
-            isDemoMode || isMobile -> OsmSyncStatus.NOT_APPLICABLE
+            isDemoMode || isMobile || !allowOsmSubmission -> OsmSyncStatus.NOT_APPLICABLE
             else -> OsmSyncStatus.PENDING
         }
 
@@ -303,7 +304,12 @@ class RadarRepository(
             createdAtMs = now,
             expiresAtMs = expiresAt,
             osmSyncStatus = initialOsmStatus,
-            osmSyncMessage = if (initialOsmStatus == OsmSyncStatus.PENDING) "Wird an OpenStreetMap gesendet..." else null
+            osmSyncMessage = when {
+                initialOsmStatus == OsmSyncStatus.PENDING -> "Wird an OpenStreetMap gesendet..."
+                !isDemoMode && !isMobile && !allowOsmSubmission ->
+                    "Nur lokal aktiviert – OSM-Upload in den Optionen aus"
+                else -> null
+            }
         )
 
         if (!isDemoMode) {
@@ -312,14 +318,17 @@ class RadarRepository(
 
             if (isMobile) {
                 repoScope.launch { mobileSyncGateway.publishMobileRadar(camera) }
-            } else {
+            } else if (allowOsmSubmission) {
                 repoScope.launch { submitFixedCameraToOsm(camera, contributorSignature) }
             }
         }
 
         return ReportedRadarResult(
             camera = camera,
-            confirmationSpeechDe = command.buildGermanConfirmation(effectiveLimit)
+            confirmationSpeechDe = command.buildGermanConfirmation(
+                effectiveLimit,
+                osmUploadEnabled = !isDemoMode && allowOsmSubmission
+            )
         )
     }
 
@@ -347,7 +356,11 @@ class RadarRepository(
         )
     }
 
-    suspend fun retryPendingOsmSubmissions(contributorSignature: String): Int {
+    suspend fun retryPendingOsmSubmissions(
+        contributorSignature: String,
+        allowOsmSubmission: Boolean = false
+    ): Int {
+        if (!allowOsmSubmission) return 0
         val pending = radarDao.getPendingOsmSubmissions()
         var succeeded = 0
         for (entity in pending) {
@@ -355,6 +368,20 @@ class RadarRepository(
             if (res.isSuccess) succeeded++
         }
         return succeeded
+    }
+
+    /** Marks old test-phase queue entries as local-only so they can never be uploaded later by accident. */
+    suspend fun discardPendingOsmSubmissions(): Int {
+        val pending = radarDao.getPendingOsmSubmissions()
+        for (entity in pending) {
+            radarDao.updateOsmSyncStatus(
+                id = entity.id,
+                status = OsmSyncStatus.NOT_APPLICABLE.name,
+                noteId = null,
+                message = "Nur lokal – OSM-Upload aus"
+            )
+        }
+        return pending.size
     }
 
     suspend fun deleteCamera(id: String) {
