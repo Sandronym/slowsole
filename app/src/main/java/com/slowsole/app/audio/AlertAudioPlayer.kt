@@ -83,9 +83,17 @@ class AlertAudioPlayer(private val context: Context) {
         }
     }
 
-    fun playWakeChime(outputMode: AudioOutputMode) {
+    fun playListenStartChime(outputMode: AudioOutputMode) {
         scope.launch {
-            playPcm(AlertSoundCatalog.synthesizePcm("wake_chime"), AlertSoundCatalog.SAMPLE_RATE, outputMode)
+            playPcm(AlertSoundCatalog.synthesizePcm("listen_start"), AlertSoundCatalog.SAMPLE_RATE, outputMode)
+        }
+    }
+
+    fun playWakeChime(outputMode: AudioOutputMode) = playListenStartChime(outputMode)
+
+    fun playListenEndChime(outputMode: AudioOutputMode) {
+        scope.launch {
+            playPcm(AlertSoundCatalog.synthesizePcm("listen_end"), AlertSoundCatalog.SAMPLE_RATE, outputMode)
         }
     }
 

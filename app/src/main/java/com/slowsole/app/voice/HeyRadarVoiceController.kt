@@ -81,6 +81,7 @@ class HeyRadarVoiceController(
 
     private val voskMutex = Mutex()
     private val wakeTriggeredLatch = AtomicBoolean(false)
+    private val listenEndChimePlayed = AtomicBoolean(false)
 
     @Volatile
     private var lastHandledSignature: String? = null
@@ -274,11 +275,12 @@ class HeyRadarVoiceController(
     }
 
     private fun beginStage2CommandCapture() {
+        listenEndChimePlayed.set(false)
         _state.value = _state.value.copy(
             stage = VoiceStage.LISTENING_COMMAND,
             statusTextDe = "Höre zu… z. B. „Mobiler Blitzer vor 100 m für 100 km/h“"
         )
-        audioPlayer.playWakeChime(currentOutputMode)
+        audioPlayer.playListenStartChime(currentOutputMode)
 
         // Small pause so the wake chime finishes before opening the command mic
         mainHandler.postDelayed({
@@ -303,6 +305,7 @@ class HeyRadarVoiceController(
                 override fun onRmsChanged(rmsdB: Float) = Unit
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
                 override fun onEndOfSpeech() {
+                    playListenEndChimeOnce()
                     _state.value = _state.value.copy(
                         stage = VoiceStage.PROCESSING,
                         statusTextDe = "Werte Sprachbefehl aus…"
@@ -318,8 +321,10 @@ class HeyRadarVoiceController(
                             error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT ||
                             error == SpeechRecognizer.ERROR_SERVER)
                     ) {
+                        listenEndChimePlayed.set(false)
                         startOfflineVoskCommandCapture()
                     } else {
+                        playListenEndChimeOnce()
                         _state.value = _state.value.copy(
                             statusTextDe = "Keine Sprache verstanden – bitte erneut versuchen"
                         )
@@ -332,6 +337,7 @@ class HeyRadarVoiceController(
                     val transcript = matches?.firstOrNull().orEmpty()
                     androidRecognizer?.destroy()
                     androidRecognizer = null
+                    playListenEndChimeOnce()
                     if (transcript.isNotBlank()) {
                         handleRecognizedCommandText(transcript, speakConfirmation = true)
                     } else {
@@ -356,8 +362,8 @@ class HeyRadarVoiceController(
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.GERMANY.toLanguageTag())
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, Locale.GERMANY.toLanguageTag())
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1_800L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1_500L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 5_000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3_500L)
             }
             sr.startListening(intent)
         }.onFailure {
@@ -393,6 +399,7 @@ class HeyRadarVoiceController(
                         override fun onResult(hypothesis: String?) {
                             val text = runCatching { JSONObject(hypothesis ?: "").optString("text") }.getOrNull().orEmpty()
                             if (text.isNotBlank()) {
+                                playListenEndChimeOnce()
                                 scope.launch {
                                     voskMutex.withLock { stopVoskCommandOnly() }
                                     handleRecognizedCommandText(text, speakConfirmation = true)
@@ -402,6 +409,7 @@ class HeyRadarVoiceController(
 
                         override fun onFinalResult(hypothesis: String?) {
                             val text = runCatching { JSONObject(hypothesis ?: "").optString("text") }.getOrNull().orEmpty()
+                            playListenEndChimeOnce()
                             scope.launch {
                                 voskMutex.withLock { stopVoskCommandOnly() }
                                 if (text.isNotBlank()) {
@@ -413,6 +421,7 @@ class HeyRadarVoiceController(
                         }
 
                         override fun onError(exception: Exception?) {
+                            playListenEndChimeOnce()
                             scope.launch {
                                 voskMutex.withLock { stopVoskCommandOnly() }
                                 resumeStandbyIfActive()
@@ -420,12 +429,13 @@ class HeyRadarVoiceController(
                         }
 
                         override fun onTimeout() {
+                            playListenEndChimeOnce()
                             scope.launch {
                                 voskMutex.withLock { stopVoskCommandOnly() }
                                 resumeStandbyIfActive()
                             }
                         }
-                    }, 7_000)
+                    }, 15_000)
                 } catch (_: Throwable) {
                     resumeStandbyIfActive()
                 }
@@ -481,11 +491,19 @@ class HeyRadarVoiceController(
             )
 
             if (speakConfirmation) {
+                // Let the short listen-end chime finish before the TTS confirmation starts.
+                delay(320L)
                 audioPlayer.speakGerman(confirmation, currentOutputMode)
             }
 
             delay(2_200L)
             resumeStandbyIfActive()
+        }
+    }
+
+    private fun playListenEndChimeOnce() {
+        if (listenEndChimePlayed.compareAndSet(false, true)) {
+            audioPlayer.playListenEndChime(currentOutputMode)
         }
     }
 

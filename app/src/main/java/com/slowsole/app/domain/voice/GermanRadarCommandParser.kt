@@ -34,7 +34,7 @@ data class ParsedRadarCommand(
         val ttlText = when {
             radarType == RadarType.MOBILE -> ". Gültig für 24 Stunden."
             osmUploadEnabled -> ". Lokal aktiv und an OpenStreetMap übermittelt."
-            else -> ". Lokal aktiv gespeichert (OSM-Upload aus)."
+            else -> "."
         }
         return "$typeText $posText$speedText gespeichert$ttlText"
     }

@@ -186,15 +186,13 @@ fun RadarListScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurface.copy(alpha = 0.72f)
                     )
-                    Text(
-                        text = if (allowOsmSubmission) {
-                            "OSM-Upload aktiv: Feste Blitzer werden an OpenStreetMap gemeldet."
-                        } else {
-                            "OSM-Upload aus: Meldungen bleiben nur auf diesem Gerät."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.infoText
-                    )
+                    if (allowOsmSubmission) {
+                        Text(
+                            text = "OSM-Upload aktiv: Feste Blitzer werden an OpenStreetMap gemeldet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.infoText
+                        )
+                    }
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = onRefreshOsmNow,
@@ -400,7 +398,9 @@ private fun RadarCameraRow(
                             color = colors.warningText
                         )
                     }
-                    if (camera.source == RadarSource.USER_FIXED_OSM) {
+                    if (camera.source == RadarSource.USER_FIXED_OSM &&
+                        (camera.osmSyncStatus != OsmSyncStatus.NOT_APPLICABLE || !camera.osmSyncMessage.isNullOrBlank())
+                    ) {
                         Text(
                             text = camera.osmSyncMessage ?: camera.osmSyncStatus.displayNameDe,
                             style = MaterialTheme.typography.bodySmall,
@@ -486,7 +486,7 @@ private fun AddRadarDialog(
                     text = if (allowOsmSubmission) {
                         "Mobil verschwindet nach 24 Std. automatisch. Fest wird sofort lokal aktiv gespeichert und an OpenStreetMap gemeldet."
                     } else {
-                        "Mobil verschwindet nach 24 Std. automatisch. Fest wird nur lokal gespeichert (OSM-Upload ist in den Optionen aus)."
+                        "Mobil verschwindet nach 24 Std. automatisch. Fest wird sofort lokal aktiv gespeichert."
                     },
                     style = MaterialTheme.typography.bodySmall
                 )

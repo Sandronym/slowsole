@@ -115,11 +115,12 @@ class GermanRadarCommandParserTest {
     }
 
     @Test
-    fun fixedConfirmation_withoutOsmUpload_saysLocalOnly() {
+    fun fixedConfirmation_withoutOsmUpload_hasNoOsmMention() {
         val parsed = GermanRadarCommandParser.parse("Hey Radar fester Blitzer in 200 Metern für 70 km/h")
         val tts = parsed.buildGermanConfirmation(parsed.speedLimitKmh, osmUploadEnabled = false)
-        assertTrue(tts.contains("OSM-Upload aus"))
+        assertFalse(tts.contains("OSM", ignoreCase = true))
         assertFalse(tts.contains("übermittelt"))
+        assertTrue(tts.endsWith("gespeichert."))
     }
 }
 

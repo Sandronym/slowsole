@@ -306,8 +306,6 @@ class RadarRepository(
             osmSyncStatus = initialOsmStatus,
             osmSyncMessage = when {
                 initialOsmStatus == OsmSyncStatus.PENDING -> "Wird an OpenStreetMap gesendet..."
-                !isDemoMode && !isMobile && !allowOsmSubmission ->
-                    "Nur lokal aktiviert – OSM-Upload in den Optionen aus"
                 else -> null
             }
         )
@@ -378,7 +376,7 @@ class RadarRepository(
                 id = entity.id,
                 status = OsmSyncStatus.NOT_APPLICABLE.name,
                 noteId = null,
-                message = "Nur lokal – OSM-Upload aus"
+                message = null
             )
         }
         return pending.size

@@ -108,8 +108,8 @@ class RadarRepositoryTest {
 
         assertEquals(RadarType.FIXED, reported.camera.type)
         assertEquals(OsmSyncStatus.NOT_APPLICABLE, reported.camera.osmSyncStatus)
-        assertTrue(reported.camera.osmSyncMessage.orEmpty().contains("Nur lokal"))
-        assertTrue(reported.confirmationSpeechDe.contains("OSM-Upload aus"))
+        assertTrue(reported.camera.osmSyncMessage.isNullOrBlank())
+        assertFalse(reported.confirmationSpeechDe.contains("OSM"))
         assertFalse(reported.confirmationSpeechDe.contains("übermittelt"))
         assertTrue(radarDao.getPendingOsmSubmissions().isEmpty())
         assertEquals(0, repo.retryPendingOsmSubmissions("SlowSoleTest", allowOsmSubmission = false))

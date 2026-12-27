@@ -110,10 +110,15 @@ object AlertSoundCatalog {
      * Synthesizes a short 16-bit mono PCM buffer for any non-TTS sound ID (plus wake chime).
      */
     fun synthesizePcm(soundId: String): ShortArray = when (soundId) {
-        "wake_chime" -> concat(
-            tone(880.0, 90, 0.35),
+        "listen_start", "wake_chime" -> concat(
+            harmonicChord(doubleArrayOf(523.25, 1046.5), durationMs = 140, volume = 0.24, decay = 9.0),
             silence(25),
-            tone(1318.5, 130, 0.40)
+            harmonicChord(doubleArrayOf(659.25, 1318.5), durationMs = 240, volume = 0.22, decay = 7.0)
+        )
+        "listen_end" -> concat(
+            harmonicChord(doubleArrayOf(587.33, 1174.66), durationMs = 140, volume = 0.20, decay = 9.0),
+            silence(25),
+            harmonicChord(doubleArrayOf(440.0, 880.0), durationMs = 240, volume = 0.18, decay = 7.0)
         )
         "soft_tick" -> dampedClick(freqHz = 620.0, durationMs = 75, volume = 0.24)
         "gentle_drop" -> sweep(startHz = 520.0, endHz = 700.0, durationMs = 150, volume = 0.26)
