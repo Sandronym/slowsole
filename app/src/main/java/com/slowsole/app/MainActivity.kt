@@ -123,8 +123,6 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
                         settings = settings,
                         permissions = permissions,
                         voiceState = voiceState,
-                        osmCacheStatus = osmCacheStatus,
-                        cachedTileCount = cachedTiles.size,
                         onStartManualDrive = { viewModel.startManualDriving() },
                         onStopManualDrive = { viewModel.stopManualDriving() },
                         onOpenSetup = { currentTab = SlowSoleTab.SETTINGS },

@@ -15,16 +15,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.BluetoothDisabled
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DirectionsCar
-import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.GpsFixed
+import androidx.compose.material.icons.filled.GpsOff
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Radar
@@ -47,9 +46,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.slowsole.app.data.repository.OsmCacheStatus
 import com.slowsole.app.data.settings.UserSettings
 import com.slowsole.app.domain.model.WarningLevel
 import com.slowsole.app.service.LiveDrivingState
@@ -66,38 +66,61 @@ fun DashboardScreen(
     settings: UserSettings,
     permissions: S24PermissionChecklist,
     voiceState: VoicePipelineState,
-    osmCacheStatus: OsmCacheStatus,
-    cachedTileCount: Int,
     onStartManualDrive: () -> Unit,
     onStopManualDrive: () -> Unit,
     onOpenSetup: () -> Unit,
     onOpenDemo: () -> Unit,
     onTriggerVoiceReport: () -> Unit
 ) {
-    val scroll = rememberScrollState()
+    val gpsActive = drivingState.isServiceRunning
+    val compactButtonPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(scroll)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Header row
+        // Top bar: GPS status icon left, app/connection info centre, warning status right
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (gpsActive) SlowSoleGreen.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (gpsActive) SlowSoleGreen.copy(alpha = 0.5f)
+                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                )
+            ) {
+                Box(
+                    modifier = Modifier.size(40.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (gpsActive) Icons.Default.GpsFixed else Icons.Default.GpsOff,
+                        contentDescription = if (gpsActive) "GPS aktiv" else "GPS aus",
+                        tint = if (gpsActive) SlowSoleGreen.copy(alpha = 0.9f)
+                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+
+            Spacer(Modifier.width(10.dp))
+
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(end = 12.dp)
+                    .padding(end = 8.dp)
             ) {
                 Text(
-                    text = "SlowSole Cockpit",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold
+                    text = "SlowSole",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
                 )
                 Text(
                     text = if (drivingState.isServiceRunning) {
@@ -108,30 +131,37 @@ fun DashboardScreen(
                         "Noch kein Auto-Bluetooth gewählt"
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
+
+            // Warner status (right top corner)
             Surface(
                 shape = RoundedCornerShape(50),
                 color = if (drivingState.isServiceRunning) SlowSoleGreen.copy(alpha = 0.2f)
                 else MaterialTheme.colorScheme.surfaceVariant
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = if (drivingState.isServiceRunning) Icons.Default.BluetoothConnected else Icons.Default.BluetoothDisabled,
+                        imageVector = if (drivingState.isServiceRunning) Icons.Default.BluetoothConnected
+                        else Icons.Default.BluetoothDisabled,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp),
-                        tint = if (drivingState.isServiceRunning) SlowSoleGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = if (drivingState.isServiceRunning) SlowSoleGreen
+                        else MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text(
                         text = if (drivingState.isServiceRunning) "AKTIV" else "STANDBY",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = if (drivingState.isServiceRunning) SlowSoleGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (drivingState.isServiceRunning) SlowSoleGreen
+                        else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -144,25 +174,27 @@ fun DashboardScreen(
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-                shape = RoundedCornerShape(16.dp)
+                shape = RoundedCornerShape(14.dp)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Default.Warning,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
                     )
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(8.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Galaxy S24 einrichten",
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
                         )
                         Text(
                             text = buildString {
@@ -174,13 +206,15 @@ fun DashboardScreen(
                                     append("Auto-Bluetooth wählen")
                                 }
                             },
-                            style = MaterialTheme.typography.bodySmall
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Spacer(Modifier.width(8.dp))
                     FilledTonalButton(
                         onClick = onOpenSetup,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text("Öffnen", maxLines = 1)
                     }
@@ -188,7 +222,28 @@ fun DashboardScreen(
             }
         }
 
-        // Main Speedometer & Speed Limit Card
+        // Two compact rule boxes side by side
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            RuleSummaryBox(
+                modifier = Modifier.weight(1f),
+                title = "Generell",
+                valueText = "> ${settings.generalThresholdPercent.roundToInt()} %",
+                subtitle = "Warnung über Limit",
+                accent = SlowSoleAmber
+            )
+            RuleSummaryBox(
+                modifier = Modifier.weight(1f),
+                title = "Radar",
+                valueText = "${settings.radarThresholdPercent.roundToInt()} %",
+                subtitle = "${settings.radarDistanceMeters.roundToInt()} m vor Radar",
+                accent = SlowSoleRed
+            )
+        }
+
+        // Main speedometer & speed limit card (fills remaining height, fixed screen)
         val cardBorderColor = when (drivingState.warningLevel) {
             WarningLevel.RADAR_ALERT -> SlowSoleRed
             WarningLevel.GENERAL_OVERSPEED -> SlowSoleAmber
@@ -201,131 +256,121 @@ fun DashboardScreen(
         }
 
         Card(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
             shape = RoundedCornerShape(24.dp),
             colors = CardDefaults.cardColors(containerColor = cardBg),
             border = BorderStroke(2.dp, cardBorderColor)
         ) {
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Live Speed
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 8.dp)
-                    ) {
-                        Text(
-                            text = "${drivingState.currentSpeedKmh.roundToInt()}",
-                            fontSize = 68.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            lineHeight = 68.sp,
-                            maxLines = 1,
-                            color = when (drivingState.warningLevel) {
-                                WarningLevel.RADAR_ALERT -> SlowSoleRed
-                                WarningLevel.GENERAL_OVERSPEED -> SlowSoleAmber
-                                WarningLevel.NONE -> MaterialTheme.colorScheme.onSurface
-                            }
-                        )
-                        Text(
-                            text = "km/h",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                SpeedLimitSignBadge(
+                    limitKmh = drivingState.currentSpeedLimitKmh,
+                    sizeDp = 154
+                )
 
-                    // EU Speed Limit Sign
-                    SpeedLimitSignBadge(
-                        limitKmh = drivingState.currentSpeedLimitKmh,
-                        sizeDp = 88
+                Spacer(Modifier.height(6.dp))
+
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = "${drivingState.currentSpeedKmh.roundToInt()}",
+                        fontSize = 52.sp,
+                        lineHeight = 52.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        color = when (drivingState.warningLevel) {
+                            WarningLevel.RADAR_ALERT -> SlowSoleRed
+                            WarningLevel.GENERAL_OVERSPEED -> SlowSoleAmber
+                            WarningLevel.NONE -> MaterialTheme.colorScheme.onSurface
+                        }
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "km/h",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 7.dp)
                     )
                 }
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(4.dp))
 
-                // Warning status strip
-                Surface(
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = when (drivingState.warningLevel) {
-                                WarningLevel.RADAR_ALERT -> Icons.Default.Radar
-                                WarningLevel.GENERAL_OVERSPEED -> Icons.Default.Speed
-                                WarningLevel.NONE -> Icons.Default.CheckCircle
-                            },
-                            contentDescription = null,
-                            tint = when (drivingState.warningLevel) {
-                                WarningLevel.RADAR_ALERT -> SlowSoleRed
-                                WarningLevel.GENERAL_OVERSPEED -> SlowSoleAmber
-                                WarningLevel.NONE -> SlowSoleGreen
-                            }
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = drivingState.warningReason,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            drivingState.currentRoadName?.let { road ->
-                                Text(
-                                    text = "Straße: $road",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                    Icon(
+                        imageVector = when (drivingState.warningLevel) {
+                            WarningLevel.RADAR_ALERT -> Icons.Default.Radar
+                            WarningLevel.GENERAL_OVERSPEED -> Icons.Default.Speed
+                            WarningLevel.NONE -> Icons.Default.CheckCircle
+                        },
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = when (drivingState.warningLevel) {
+                            WarningLevel.RADAR_ALERT -> SlowSoleRed
+                            WarningLevel.GENERAL_OVERSPEED -> SlowSoleAmber
+                            WarningLevel.NONE -> SlowSoleGreen
                         }
-                    }
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = drivingState.warningReason,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
 
-        // Nearest Radar card
+        // Nearest radar compact strip
         drivingState.nearestRadar?.let { match ->
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Default.Radar,
                         contentDescription = null,
                         tint = if (drivingState.warningLevel == WarningLevel.RADAR_ALERT) SlowSoleRed else SlowSoleAmber,
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(20.dp)
                     )
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "${match.camera.type.displayNameDe} voraus",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "${match.distanceMeters.roundToInt()} m entfernt · Limit ${match.camera.speedLimitKmh ?: "?"} km/h",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "${match.camera.type.displayNameDe} voraus",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "${match.distanceMeters.roundToInt()} m · ${match.camera.speedLimitKmh ?: "?"} km/h",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
                 }
             }
         }
@@ -335,7 +380,6 @@ fun DashboardScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            val compactButtonPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
             if (drivingState.isServiceRunning) {
                 Button(
                     onClick = onStopManualDrive,
@@ -369,103 +413,94 @@ fun DashboardScreen(
             }
         }
 
-        // Voice "Hey Radar" Quick Action Card
+        // Voice "Hey Radar" Quick Action Card (compact)
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(14.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Sprachmeldung „Hey Radar“",
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
                     )
                     Text(
-                        text = voiceState.statusTextDe,
+                        text = voiceState.lastConfirmationDe ?: voiceState.statusTextDe,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (voiceState.lastConfirmationDe != null) SlowSoleGreen
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    voiceState.lastConfirmationDe?.let { conf ->
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = conf,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = SlowSoleGreen
-                        )
-                    }
                 }
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(10.dp))
                 Button(
                     onClick = onTriggerVoiceReport,
                     shape = CircleShape,
-                    modifier = Modifier.size(56.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
+                    modifier = Modifier.size(44.dp),
+                    contentPadding = PaddingValues(0.dp)
                 ) {
-                    Icon(Icons.Default.Mic, contentDescription = "Blitzer per Sprache melden")
+                    Icon(
+                        imageVector = Icons.Default.Mic,
+                        contentDescription = "Blitzer per Sprache melden",
+                        modifier = Modifier.size(22.dp)
+                    )
                 }
             }
         }
+    }
+}
 
-        // Telemetry Strip: GPS Power Mode + OSM 15x15 km Cache + Warning Rules Summary
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+@Composable
+private fun RuleSummaryBox(
+    modifier: Modifier,
+    title: String,
+    valueText: String,
+    subtitle: String,
+    accent: Color
+) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "Status & Schutzregeln",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "• Stufe 1: > ${settings.generalThresholdPercent.roundToInt()} % über Limit (dezent)",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Text(
-                    text = "• Stufe 2: ≤ ${settings.radarDistanceMeters.roundToInt()} m vor Radar & > ${settings.radarThresholdPercent.roundToInt()} % (Alarm)",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Text(
-                    text = "• GPS: ${drivingState.gpsPowerMode.displayNameDe}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(verticalAlignment = Alignment.Top) {
-                    Icon(
-                        Icons.Default.Map,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .padding(top = 2.dp)
-                            .size(16.dp),
-                        tint = MaterialTheme.colorScheme.secondary
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "OSM-Cache: $cachedTileCount Kachel(n) · ${osmCacheStatus.lastSyncMessage}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                drivingState.lastSystemNotice?.let { notice ->
-                    Text(
-                        text = "Hinweis: $notice",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = SlowSoleAmber
-                    )
-                }
-            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = accent,
+                maxLines = 1
+            )
+            Text(
+                text = valueText,
+                fontSize = 27.sp,
+                lineHeight = 30.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -476,14 +511,14 @@ fun SpeedLimitSignBadge(limitKmh: Int?, sizeDp: Int = 80) {
         modifier = Modifier
             .size(sizeDp.dp)
             .clip(CircleShape)
-            .background(Color.White)
+            .background(Color.Black)
             .border(width = (sizeDp * 0.11f).dp, color = Color(0xFFDC2626), shape = CircleShape),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = limitKmh?.toString() ?: "--",
-            color = Color(0xFF111827),
-            fontSize = (sizeDp * 0.34f).sp,
+            color = Color.White,
+            fontSize = (sizeDp * 0.36f).sp,
             fontWeight = FontWeight.ExtraBold
         )
     }
