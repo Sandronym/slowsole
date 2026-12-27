@@ -5,6 +5,7 @@ import android.app.SearchManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -32,10 +33,12 @@ class ReportRadarActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as SlowSoleApplication
-        val text = extractText(intent)
 
         lifecycleScope.launch {
             val settings = app.settingsRepository.settingsFlow.first()
+            val sharedText = extractText(intent)
+                ?: withContext(Dispatchers.IO) { readSharedFileText(intent) }
+            val text = sharedText?.let { pickCommandText(it) }
             if (text != null) {
                 val parsed = GermanRadarCommandParser.parse(text, settings.defaultReportedRadarType)
                 val message = withContext(Dispatchers.IO) { LiveRadarReporter.report(app, parsed) }
@@ -109,5 +112,43 @@ class ReportRadarActivity : ComponentActivity() {
             }
             if (limit != null) append(" für $limit km/h")
         }
+    }
+
+    /** Reads the first radar-relevant line out of shared Gemini text/markdown. */
+    private fun pickCommandText(raw: String): String? {
+        val cleaned = raw.replace("\r\n", "\n").replace('`', ' ').trim()
+        if (cleaned.isBlank()) return null
+        val keyword = Regex(
+            """\b(?:blitzer|radar|ampel|stativ|anhänger|anhaenger|streckenradar|section)\b""",
+            RegexOption.IGNORE_CASE
+        )
+        val line = cleaned.lines()
+            .map { it.trim().trim('"', '\'', '•', '-', '*').trim() }
+            .firstOrNull { it.isNotEmpty() && keyword.containsMatchIn(it) }
+        return (line ?: cleaned).take(500)
+    }
+
+    /** Supports Gemini sharing a .txt/.json file via ACTION_SEND EXTRA_STREAM. */
+    private fun readSharedFileText(intent: Intent?): String? {
+        intent ?: return null
+        val uri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(Intent.EXTRA_STREAM)
+        }
+        if (uri == null) return null
+        return runCatching {
+            contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { reader ->
+                val sb = StringBuilder()
+                val buf = CharArray(4096)
+                while (sb.length < 100_000) {
+                    val n = reader.read(buf)
+                    if (n < 0) break
+                    sb.append(buf, 0, n)
+                }
+                sb.toString()
+            }
+        }.getOrNull()
     }
 }
