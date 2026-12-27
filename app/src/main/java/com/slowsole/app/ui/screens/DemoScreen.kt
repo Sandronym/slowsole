@@ -60,11 +60,10 @@ import com.slowsole.app.domain.model.RadarType
 import com.slowsole.app.domain.model.WarningLevel
 import com.slowsole.app.simulation.DemoSimulationState
 import com.slowsole.app.simulation.DemoTrackPoint
-import com.slowsole.app.ui.theme.SlowSoleAmber
-import com.slowsole.app.ui.theme.SlowSoleCyan
-import com.slowsole.app.ui.theme.SlowSoleGreen
-import com.slowsole.app.ui.theme.SlowSoleOrange
-import com.slowsole.app.ui.theme.SlowSoleRed
+import com.slowsole.app.ui.theme.RgbPart
+import com.slowsole.app.ui.theme.ThemeField
+import com.slowsole.app.ui.theme.rgbField
+import com.slowsole.app.ui.theme.slowSoleColors
 import com.slowsole.app.voice.VoicePipelineState
 import com.slowsole.app.voice.VoiceStage
 import kotlin.math.roundToInt
@@ -88,6 +87,7 @@ fun DemoScreen(
     onSubmitTextCommand: (String) -> Unit
 ) {
     val scroll = rememberScrollState()
+    val colors = slowSoleColors
     var commandText by rememberSaveable {
         mutableStateOf("Hey Radar mobiler Blitzer vor 100 m ich bin gerade daran vorbeigefahren für 100 km/h")
     }
@@ -112,12 +112,14 @@ fun DemoScreen(
 
         // Live Track Canvas Visualization
         val borderColor = when (demoState.warningLevel) {
-            WarningLevel.RADAR_ALERT -> SlowSoleRed
-            WarningLevel.GENERAL_OVERSPEED -> SlowSoleAmber
+            WarningLevel.RADAR_ALERT -> colors.alert
+            WarningLevel.GENERAL_OVERSPEED -> colors.warning
             WarningLevel.NONE -> MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
         }
         Card(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .rgbField(ThemeField.SURFACE, RgbPart.BACKGROUND),
             shape = RoundedCornerShape(20.dp),
             border = BorderStroke(2.dp, borderColor),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -139,8 +141,8 @@ fun DemoScreen(
                             fontWeight = FontWeight.ExtraBold,
                             maxLines = 1,
                             color = when (demoState.warningLevel) {
-                                WarningLevel.RADAR_ALERT -> SlowSoleRed
-                                WarningLevel.GENERAL_OVERSPEED -> SlowSoleAmber
+                                WarningLevel.RADAR_ALERT -> colors.alert
+                                WarningLevel.GENERAL_OVERSPEED -> colors.warning
                                 WarningLevel.NONE -> MaterialTheme.colorScheme.onSurface
                             }
                         )
@@ -172,9 +174,9 @@ fun DemoScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = when (demoState.warningLevel) {
-                        WarningLevel.RADAR_ALERT -> SlowSoleRed
-                        WarningLevel.GENERAL_OVERSPEED -> SlowSoleAmber
-                        WarningLevel.NONE -> SlowSoleGreen
+                        WarningLevel.RADAR_ALERT -> colors.alert
+                        WarningLevel.GENERAL_OVERSPEED -> colors.warning
+                        WarningLevel.NONE -> colors.ok
                     }
                 )
                 demoState.nearestRadar?.let { match ->
@@ -195,15 +197,22 @@ fun DemoScreen(
             if (demoState.isRunning) {
                 Button(
                     onClick = onPause,
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = SlowSoleAmber)
+                    modifier = Modifier
+                        .weight(1f)
+                        .rgbField(ThemeField.WARNING, RgbPart.BACKGROUND),
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.warning)
                 ) {
                     Icon(Icons.Default.Pause, contentDescription = null)
                     Spacer(Modifier.width(4.dp))
                     Text("Pause")
                 }
             } else {
-                Button(onClick = onStart, modifier = Modifier.weight(1f)) {
+                Button(
+                    onClick = onStart,
+                    modifier = Modifier
+                        .weight(1f)
+                        .rgbField(ThemeField.PRIMARY, RgbPart.BACKGROUND)
+                ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(4.dp))
                     Text("Start")
@@ -224,7 +233,9 @@ fun DemoScreen(
 
         // Speed Control & Real Overlay Switch
         Card(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .rgbField(ThemeField.SURFACE, RgbPart.BACKGROUND),
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
@@ -304,7 +315,9 @@ fun DemoScreen(
 
         // Add New Unregistered Radar on Test Track (Voice & Text Test)
         Card(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .rgbField(ThemeField.SURFACE, RgbPart.BACKGROUND),
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
@@ -401,9 +414,11 @@ fun DemoScreen(
         // Event Log
         if (demoState.eventLog.isNotEmpty()) {
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .rgbField(ThemeField.SURFACE, RgbPart.BACKGROUND),
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                colors = CardDefaults.cardColors(containerColor = colors.surface)
             ) {
                 Column(
                     modifier = Modifier.padding(14.dp),
@@ -442,7 +457,8 @@ private fun TestTrackCanvas(
     val maxLat = trackSamples.maxOf { it.latitude }
     val minLon = trackSamples.minOf { it.longitude }
     val maxLon = trackSamples.maxOf { it.longitude }
-    val trackStrokeColor = MaterialTheme.colorScheme.outline
+    val colors = slowSoleColors
+    val trackStrokeColor = colors.surfaceBorder
 
     Canvas(modifier = modifier) {
         val pad = 24f
@@ -474,9 +490,9 @@ private fun TestTrackCanvas(
         for (cam in radars) {
             val pos = toOffset(cam.latitude, cam.longitude)
             val color = when {
-                cam.id.startsWith("user_") -> SlowSoleCyan
-                cam.type == RadarType.MOBILE -> SlowSoleAmber
-                else -> SlowSoleRed
+                cam.id.startsWith("user_") -> colors.info
+                cam.type == RadarType.MOBILE -> colors.warning
+                else -> colors.alert
             }
             drawCircle(color = color.copy(alpha = 0.28f), radius = 16f, center = pos)
             drawCircle(color = color, radius = 8f, center = pos)
@@ -485,9 +501,9 @@ private fun TestTrackCanvas(
         // Draw vehicle marker
         val carPos = toOffset(currentLat, currentLon)
         val carColor = when (warningLevel) {
-            WarningLevel.RADAR_ALERT -> SlowSoleRed
-            WarningLevel.GENERAL_OVERSPEED -> SlowSoleAmber
-            WarningLevel.NONE -> SlowSoleOrange
+            WarningLevel.RADAR_ALERT -> colors.alert
+            WarningLevel.GENERAL_OVERSPEED -> colors.warning
+            WarningLevel.NONE -> colors.primary
         }
         drawCircle(color = carColor.copy(alpha = 0.30f), radius = 22f, center = carPos)
         drawCircle(color = Color.White, radius = 11f, center = carPos)

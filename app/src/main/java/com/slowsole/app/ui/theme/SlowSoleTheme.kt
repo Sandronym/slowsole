@@ -5,64 +5,30 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import com.slowsole.app.data.settings.ThemeMode
 
+// Default accent colours kept for legacy references and overlay defaults.
 val SlowSoleOrange = Color(0xFFEA580C)
 val SlowSoleAmber = Color(0xFFF59E0B)
 val SlowSoleRed = Color(0xFFEF4444)
 val SlowSoleGreen = Color(0xFF22C55E)
 val SlowSoleCyan = Color(0xFF38BDF8)
 
-private val DarkColorScheme = darkColorScheme(
-    primary = Color(0xFFF97316),
-    onPrimary = Color(0xFF1A0B02),
-    primaryContainer = Color(0xFF431407),
-    onPrimaryContainer = Color(0xFFFFEDD5),
-    secondary = Color(0xFF38BDF8),
-    onSecondary = Color(0xFF041C2C),
-    secondaryContainer = Color(0xFF0C4A6E),
-    onSecondaryContainer = Color(0xFFE0F2FE),
-    tertiary = Color(0xFF22C55E),
-    error = Color(0xFFEF4444),
-    onError = Color.White,
-    errorContainer = Color(0xFF7F1D1D),
-    onErrorContainer = Color(0xFFFEE2E2),
-    background = Color(0xFF0B0F17),
-    onBackground = Color(0xFFF1F5F9),
-    surface = Color(0xFF111827),
-    onSurface = Color(0xFFF1F5F9),
-    surfaceVariant = Color(0xFF1E293B),
-    onSurfaceVariant = Color(0xFF94A3B8),
-    outline = Color(0xFF334155)
-)
+val LocalSlowSoleColors = staticCompositionLocalOf {
+    resolveSlowSoleColors(ThemePaletteConfig.defaultFor(dark = true))
+}
 
-private val LightColorScheme = lightColorScheme(
-    primary = Color(0xFFEA580C),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFFFEDD5),
-    onPrimaryContainer = Color(0xFF7C2D12),
-    secondary = Color(0xFF0284C7),
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE0F2FE),
-    onSecondaryContainer = Color(0xFF0C4A6E),
-    tertiary = Color(0xFF16A34A),
-    error = Color(0xFFDC2626),
-    onError = Color.White,
-    errorContainer = Color(0xFFFEE2E2),
-    onErrorContainer = Color(0xFF7F1D1D),
-    background = Color(0xFFF8FAFC),
-    onBackground = Color(0xFF0F172A),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF0F172A),
-    surfaceVariant = Color(0xFFE2E8F0),
-    onSurfaceVariant = Color(0xFF475569),
-    outline = Color(0xFFCBD5E1)
-)
+val slowSoleColors: SlowSoleColors
+    @Composable get() = LocalSlowSoleColors.current
 
 @Composable
 fun SlowSoleTheme(
     themeMode: ThemeMode,
+    paletteConfig: ThemePaletteConfig? = null,
     content: @Composable () -> Unit
 ) {
     val useDark = when (themeMode) {
@@ -70,8 +36,46 @@ fun SlowSoleTheme(
         ThemeMode.LIGHT -> false
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
-    MaterialTheme(
-        colorScheme = if (useDark) DarkColorScheme else LightColorScheme,
-        content = content
-    )
+    val config = paletteConfig ?: ThemePaletteConfig.defaultFor(useDark)
+    val colors = remember(config) { resolveSlowSoleColors(config) }
+
+    val scheme = remember(colors, useDark) {
+        val base = if (useDark) darkColorScheme() else lightColorScheme()
+        base.copy(
+            primary = colors.primary,
+            onPrimary = colors.onPrimary,
+            primaryContainer = colors.neutral,
+            onPrimaryContainer = colors.onNeutral,
+            secondary = colors.secondary,
+            onSecondary = colors.onSecondary,
+            secondaryContainer = colors.neutral,
+            onSecondaryContainer = colors.onNeutral,
+            tertiary = colors.ok,
+            onTertiary = colors.background,
+            error = colors.alert,
+            onError = colors.alertText,
+            errorContainer = colors.neutral,
+            onErrorContainer = colors.onNeutral,
+            background = colors.background,
+            onBackground = colors.onBackground,
+            surface = colors.surface,
+            onSurface = colors.onSurface,
+            surfaceVariant = colors.neutral,
+            onSurfaceVariant = colors.onNeutral,
+            outline = colors.surfaceBorder,
+            outlineVariant = colors.surfaceBorder.copy(alpha = 0.55f),
+            surfaceContainerLowest = colors.background,
+            surfaceContainerLow = colors.surface,
+            surfaceContainer = colors.surface,
+            surfaceContainerHigh = colors.neutral,
+            surfaceContainerHighest = colors.neutral
+        )
+    }
+
+    CompositionLocalProvider(LocalSlowSoleColors provides colors) {
+        MaterialTheme(
+            colorScheme = scheme,
+            content = content
+        )
+    }
 }

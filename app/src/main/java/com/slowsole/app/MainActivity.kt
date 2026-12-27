@@ -6,8 +6,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Radar
@@ -16,27 +21,43 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.slowsole.app.data.settings.ThemeMode
 import com.slowsole.app.service.BluetoothReceiver
 import com.slowsole.app.ui.SlowSoleViewModel
 import com.slowsole.app.ui.screens.DashboardScreen
 import com.slowsole.app.ui.screens.DemoScreen
 import com.slowsole.app.ui.screens.RadarListScreen
+import com.slowsole.app.ui.screens.RgbFieldEditorDialog
 import com.slowsole.app.ui.screens.SettingsScreen
+import com.slowsole.app.ui.theme.LocalRgbRegistry
+import com.slowsole.app.ui.theme.RgbFieldRegistry
+import com.slowsole.app.ui.theme.RgbPart
+import com.slowsole.app.ui.theme.RgbTouchOverlay
 import com.slowsole.app.ui.theme.SlowSoleTheme
+import com.slowsole.app.ui.theme.ThemeField
+import com.slowsole.app.ui.theme.ThemePaletteConfig
+import com.slowsole.app.ui.theme.rgbField
+import com.slowsole.app.ui.theme.slowSoleColors
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 
 private enum class SlowSoleTab(val labelDe: String, val icon: ImageVector) {
     COCKPIT("Cockpit", Icons.Default.Speed),
@@ -44,6 +65,8 @@ private enum class SlowSoleTab(val labelDe: String, val icon: ImageVector) {
     RADARS("Radare", Icons.Default.Radar),
     SETTINGS("Optionen", Icons.Default.Settings)
 }
+
+private data class RgbEditorTarget(val field: ThemeField, val part: RgbPart)
 
 class MainActivity : ComponentActivity() {
 
@@ -91,8 +114,45 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
     val pairedDevices by viewModel.pairedDevices.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
 
-    var currentTab by rememberSaveable { mutableStateOf(SlowSoleTab.COCKPIT) }
+    val visibleTabs = remember(settings.showDemoTab) {
+        SlowSoleTab.entries.filter { settings.showDemoTab || it != SlowSoleTab.DEMO }
+    }
+    var selectedTab by rememberSaveable { mutableStateOf(SlowSoleTab.COCKPIT) }
+    val pagerState = rememberPagerState(pageCount = { visibleTabs.size })
+    val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val rgbRegistry = remember { RgbFieldRegistry() }
+    var rgbTarget by remember { mutableStateOf<RgbEditorTarget?>(null) }
+
+    val systemDark = isSystemInDarkTheme()
+    val darkTheme = when (settings.themeMode) {
+        ThemeMode.DARK -> true
+        ThemeMode.LIGHT -> false
+        ThemeMode.SYSTEM -> systemDark
+    }
+    val effectivePalette = settings.themePalettes ?: ThemePaletteConfig.defaultFor(darkTheme)
+
+    LaunchedEffect(settings.showDemoTab) {
+        if (selectedTab !in visibleTabs) {
+            selectedTab = SlowSoleTab.COCKPIT
+        }
+        val target = visibleTabs.indexOf(selectedTab).coerceAtLeast(0)
+        if (pagerState.currentPage != target) {
+            pagerState.scrollToPage(target)
+        }
+    }
+
+    LaunchedEffect(pagerState, visibleTabs) {
+        snapshotFlow { pagerState.currentPage }
+            .distinctUntilChanged()
+            .collect { page ->
+                visibleTabs.getOrNull(page)?.let { selectedTab = it }
+            }
+    }
+
+    LaunchedEffect(settings.rgbModeEnabled) {
+        if (!settings.rgbModeEnabled) rgbTarget = null
+    }
 
     LaunchedEffect(snackbarMessage) {
         val msg = snackbarMessage ?: return@LaunchedEffect
@@ -100,92 +160,187 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
         viewModel.clearSnackbar()
     }
 
-    SlowSoleTheme(themeMode = settings.themeMode) {
-        Scaffold(
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-            bottomBar = {
-                NavigationBar {
-                    SlowSoleTab.entries.forEach { tab ->
-                        NavigationBarItem(
-                            selected = currentTab == tab,
-                            onClick = { currentTab = tab },
-                            icon = { Icon(tab.icon, contentDescription = tab.labelDe) },
-                            label = { Text(tab.labelDe, maxLines = 1) }
-                        )
+    SlowSoleTheme(themeMode = settings.themeMode, paletteConfig = settings.themePalettes) {
+        val colors = slowSoleColors
+        CompositionLocalProvider(LocalRgbRegistry provides rgbRegistry) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colors.background)
+                    .rgbField(ThemeField.BACKGROUND, RgbPart.BACKGROUND)
+            ) {
+                Scaffold(
+                    containerColor = colors.background,
+                    contentColor = colors.onBackground,
+                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                    bottomBar = {
+                        NavigationBar(
+                            containerColor = colors.neutral,
+                            contentColor = colors.onNeutral,
+                            modifier = Modifier.rgbField(ThemeField.BACKGROUND, RgbPart.BACKGROUND)
+                        ) {
+                            visibleTabs.forEachIndexed { index, tab ->
+                                val selected = selectedTab == tab
+                                val tabField = if (selected) ThemeField.PRIMARY else ThemeField.NEUTRAL
+                                NavigationBarItem(
+                                    modifier = Modifier.rgbField(tabField, RgbPart.BACKGROUND),
+                                    selected = selected,
+                                    onClick = {
+                                        selectedTab = tab
+                                        scope.launch {
+                                            pagerState.animateScrollToPage(index)
+                                        }
+                                    },
+                                    icon = {
+                                        Icon(
+                                            tab.icon,
+                                            contentDescription = tab.labelDe,
+                                            modifier = Modifier.rgbField(tabField, RgbPart.ICON)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            tab.labelDe,
+                                            maxLines = 1,
+                                            modifier = Modifier.rgbField(tabField, RgbPart.TEXT)
+                                        )
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = colors.onPrimary,
+                                        selectedTextColor = colors.primary,
+                                        indicatorColor = colors.primary,
+                                        unselectedIconColor = colors.onNeutral,
+                                        unselectedTextColor = colors.onNeutral
+                                    )
+                                )
+                            }
+                        }
+                    }
+                ) { innerPadding ->
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                    ) { page ->
+                        when (visibleTabs.getOrNull(page)) {
+                            SlowSoleTab.COCKPIT -> DashboardScreen(
+                                drivingState = drivingState,
+                                settings = settings,
+                                permissions = permissions,
+                                voiceState = voiceState,
+                                onStartManualDrive = { viewModel.startManualDriving() },
+                                onStopManualDrive = { viewModel.stopManualDriving() },
+                                onOpenSetup = {
+                                    selectedTab = SlowSoleTab.SETTINGS
+                                    val targetIndex = visibleTabs.indexOf(SlowSoleTab.SETTINGS)
+                                    if (targetIndex >= 0) {
+                                        scope.launch { pagerState.animateScrollToPage(targetIndex) }
+                                    }
+                                },
+                                onTriggerVoiceReport = { viewModel.triggerLiveVoiceReport() },
+                                onSetGeneralThreshold = { viewModel.setGeneralThreshold(it) },
+                                onSetRadarThreshold = { viewModel.setRadarThreshold(it) }
+                            )
+
+                            SlowSoleTab.DEMO -> DemoScreen(
+                                demoState = demoState,
+                                trackSamples = viewModel.getTestTrackSamples(),
+                                voiceState = voiceState,
+                                onStart = { viewModel.startDemo() },
+                                onPause = { viewModel.pauseDemo() },
+                                onReset = { viewModel.resetDemo() },
+                                onRewind300m = { viewModel.rewindDemo300m() },
+                                onToggleAutopilot = { viewModel.setDemoAutopilot(it) },
+                                onManualSpeedChange = { viewModel.setDemoManualSpeed(it) },
+                                onToggleRealAlerts = { viewModel.setDemoRealAlerts(it) },
+                                onStartDemoVoiceStandby = { viewModel.startDemoVoiceStandby() },
+                                onStopVoiceStandby = { viewModel.stopVoiceStandby() },
+                                onTriggerDemoMicOnce = { viewModel.triggerDemoVoiceCommandOnce() },
+                                onSubmitTextCommand = { viewModel.submitDemoTextCommand(it) }
+                            )
+
+                            SlowSoleTab.RADARS -> RadarListScreen(
+                                cameras = cameras,
+                                cachedTiles = cachedTiles,
+                                osmCacheStatus = osmCacheStatus,
+                                onRefreshOsmNow = { viewModel.refreshOsmAroundCurrentPosition() },
+                                onClearOsmCache = { viewModel.clearOsmCache() },
+                                onAddManualRadar = { type, limit, label ->
+                                    viewModel.reportManualRadar(type, limit, label)
+                                },
+                                onRetryOsmSync = { viewModel.retryOsmSubmission(it) },
+                                onDeleteCamera = { viewModel.deleteCamera(it) }
+                            )
+
+                            SlowSoleTab.SETTINGS -> SettingsScreen(
+                                settings = settings,
+                                permissions = permissions,
+                                pairedDevices = pairedDevices,
+                                voskModelState = voskModelState,
+                                onSetThemeMode = { viewModel.setThemeMode(it) },
+                                onSetAutoStartOnBluetooth = { viewModel.setAutoStartOnBluetoothEnabled(it) },
+                                onToggleCarDevice = { viewModel.toggleCarDevice(it) },
+                                onRefreshStatus = { viewModel.refreshPermissionsAndBluetooth() },
+                                onSetGeneralThreshold = { viewModel.setGeneralThreshold(it) },
+                                onSetRadarThreshold = { viewModel.setRadarThreshold(it) },
+                                onSetRadarDistance = { viewModel.setRadarDistance(it) },
+                                onSetEnableOverlay = { viewModel.setEnableOverlay(it) },
+                                onSetEnableVibration = { viewModel.setEnableVibration(it) },
+                                onSetEnableSound = { viewModel.setEnableSound(it) },
+                                onSetStage1Sound = { viewModel.setStage1Sound(it) },
+                                onSetStage2Sound = { viewModel.setStage2Sound(it) },
+                                onPreviewSound = { viewModel.previewSound(it) },
+                                onSetAudioOutput = { viewModel.setAudioOutput(it) },
+                                onTestAudioRouting = { viewModel.testAudioRouting() },
+                                onSetVoiceStandby = { viewModel.setVoiceStandbyEnabled(it) },
+                                onSetDefaultRadarType = { viewModel.setDefaultReportedRadarType(it) },
+                                onDownloadVoskModel = { viewModel.downloadVoskGermanModel() },
+                                onDeleteVoskModel = { viewModel.deleteVoskGermanModel() },
+                                onSetAutoFetchOsm = { viewModel.setAutoFetchOsm(it) },
+                                onSetOsmSignature = { viewModel.setOsmSignature(it) },
+                                onSetShowDemoTab = { viewModel.setShowDemoTab(it) },
+                                onSetRgbModeEnabled = { viewModel.setRgbModeEnabled(it) },
+                                onExitRgbMode = { viewModel.exitRgbMode() },
+                                onResetThemePalettes = { viewModel.resetThemePalettes() }
+                            )
+
+                            null -> Unit
+                        }
                     }
                 }
-            }
-        ) { innerPadding ->
-            Box(modifier = Modifier.padding(innerPadding)) {
-                when (currentTab) {
-                    SlowSoleTab.COCKPIT -> DashboardScreen(
-                        drivingState = drivingState,
-                        settings = settings,
-                        permissions = permissions,
-                        voiceState = voiceState,
-                        onStartManualDrive = { viewModel.startManualDriving() },
-                        onStopManualDrive = { viewModel.stopManualDriving() },
-                        onOpenSetup = { currentTab = SlowSoleTab.SETTINGS },
-                        onOpenDemo = { currentTab = SlowSoleTab.DEMO },
-                        onTriggerVoiceReport = { viewModel.triggerLiveVoiceReport() }
-                    )
 
-                    SlowSoleTab.DEMO -> DemoScreen(
-                        demoState = demoState,
-                        trackSamples = viewModel.getTestTrackSamples(),
-                        voiceState = voiceState,
-                        onStart = { viewModel.startDemo() },
-                        onPause = { viewModel.pauseDemo() },
-                        onReset = { viewModel.resetDemo() },
-                        onRewind300m = { viewModel.rewindDemo300m() },
-                        onToggleAutopilot = { viewModel.setDemoAutopilot(it) },
-                        onManualSpeedChange = { viewModel.setDemoManualSpeed(it) },
-                        onToggleRealAlerts = { viewModel.setDemoRealAlerts(it) },
-                        onStartDemoVoiceStandby = { viewModel.startDemoVoiceStandby() },
-                        onStopVoiceStandby = { viewModel.stopVoiceStandby() },
-                        onTriggerDemoMicOnce = { viewModel.triggerDemoVoiceCommandOnce() },
-                        onSubmitTextCommand = { viewModel.submitDemoTextCommand(it) }
-                    )
+                RgbTouchOverlay(
+                    enabled = settings.rgbModeEnabled && rgbTarget == null,
+                    onFieldTap = { field, part ->
+                        rgbTarget = RgbEditorTarget(field, part)
+                    },
+                    onSwipeLeft = {
+                        if (pagerState.currentPage < visibleTabs.lastIndex) {
+                            scope.launch {
+                                pagerState.animateScrollToPage(pagerState.currentPage + 1)
+                            }
+                        }
+                    },
+                    onSwipeRight = {
+                        if (pagerState.currentPage > 0) {
+                            scope.launch {
+                                pagerState.animateScrollToPage(pagerState.currentPage - 1)
+                            }
+                        }
+                    }
+                )
 
-                    SlowSoleTab.RADARS -> RadarListScreen(
-                        cameras = cameras,
-                        cachedTiles = cachedTiles,
-                        osmCacheStatus = osmCacheStatus,
-                        onRefreshOsmNow = { viewModel.refreshOsmAroundCurrentPosition() },
-                        onClearOsmCache = { viewModel.clearOsmCache() },
-                        onAddManualRadar = { type, limit, label ->
-                            viewModel.reportManualRadar(type, limit, label)
-                        },
-                        onRetryOsmSync = { viewModel.retryOsmSubmission(it) },
-                        onDeleteCamera = { viewModel.deleteCamera(it) }
-                    )
-
-                    SlowSoleTab.SETTINGS -> SettingsScreen(
-                        settings = settings,
-                        permissions = permissions,
-                        pairedDevices = pairedDevices,
-                        voskModelState = voskModelState,
-                        onSetThemeMode = { viewModel.setThemeMode(it) },
-                        onSetAutoStartOnBluetooth = { viewModel.setAutoStartOnBluetoothEnabled(it) },
-                        onToggleCarDevice = { viewModel.toggleCarDevice(it) },
-                        onRefreshStatus = { viewModel.refreshPermissionsAndBluetooth() },
-                        onSetGeneralThreshold = { viewModel.setGeneralThreshold(it) },
-                        onSetRadarThreshold = { viewModel.setRadarThreshold(it) },
-                        onSetRadarDistance = { viewModel.setRadarDistance(it) },
-                        onSetEnableOverlay = { viewModel.setEnableOverlay(it) },
-                        onSetEnableVibration = { viewModel.setEnableVibration(it) },
-                        onSetEnableSound = { viewModel.setEnableSound(it) },
-                        onSetStage1Sound = { viewModel.setStage1Sound(it) },
-                        onSetStage2Sound = { viewModel.setStage2Sound(it) },
-                        onPreviewSound = { viewModel.previewSound(it) },
-                        onSetAudioOutput = { viewModel.setAudioOutput(it) },
-                        onTestAudioRouting = { viewModel.testAudioRouting() },
-                        onSetVoiceStandby = { viewModel.setVoiceStandbyEnabled(it) },
-                        onSetDefaultRadarType = { viewModel.setDefaultReportedRadarType(it) },
-                        onDownloadVoskModel = { viewModel.downloadVoskGermanModel() },
-                        onDeleteVoskModel = { viewModel.deleteVoskGermanModel() },
-                        onSetAutoFetchOsm = { viewModel.setAutoFetchOsm(it) },
-                        onSetOsmSignature = { viewModel.setOsmSignature(it) }
+                val editorTarget = rgbTarget
+                if (settings.rgbModeEnabled && editorTarget != null) {
+                    RgbFieldEditorDialog(
+                        field = editorTarget.field,
+                        initialPart = editorTarget.part,
+                        config = effectivePalette,
+                        themeMode = settings.themeMode,
+                        darkTheme = darkTheme,
+                        onSave = { viewModel.setThemePalettes(it) },
+                        onDismiss = { rgbTarget = null }
                     )
                 }
             }

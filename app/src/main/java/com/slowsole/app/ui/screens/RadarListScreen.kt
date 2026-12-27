@@ -53,10 +53,10 @@ import com.slowsole.app.domain.model.OsmSyncStatus
 import com.slowsole.app.domain.model.RadarCamera
 import com.slowsole.app.domain.model.RadarSource
 import com.slowsole.app.domain.model.RadarType
-import com.slowsole.app.ui.theme.SlowSoleAmber
-import com.slowsole.app.ui.theme.SlowSoleCyan
-import com.slowsole.app.ui.theme.SlowSoleGreen
-import com.slowsole.app.ui.theme.SlowSoleRed
+import com.slowsole.app.ui.theme.RgbPart
+import com.slowsole.app.ui.theme.ThemeField
+import com.slowsole.app.ui.theme.rgbField
+import com.slowsole.app.ui.theme.slowSoleColors
 import com.slowsole.app.ui.util.PermissionAndSystemHelper
 
 private enum class RadarFilter(val labelDe: String) {
@@ -79,6 +79,7 @@ fun RadarListScreen(
     onDeleteCamera: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val colors = slowSoleColors
     var filter by remember { mutableStateOf(RadarFilter.ALL) }
     var showAddDialog by remember { mutableStateOf(false) }
 
@@ -123,6 +124,7 @@ fun RadarListScreen(
                 }
                 Button(
                     onClick = { showAddDialog = true },
+                    modifier = Modifier.rgbField(ThemeField.PRIMARY, RgbPart.BACKGROUND),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -135,9 +137,11 @@ fun RadarListScreen(
         // OSM Cache Controls Card
         item {
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .rgbField(ThemeField.SURFACE, RgbPart.BACKGROUND),
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                colors = CardDefaults.cardColors(containerColor = colors.surface)
             ) {
                 Column(
                     modifier = Modifier.padding(14.dp),
@@ -254,6 +258,7 @@ private fun RadarCameraRow(
     onOpenOnOsm: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val colors = slowSoleColors
     val now = System.currentTimeMillis()
     val remainingMs = camera.remainingLifetimeMs(now)
     val remainingText = remainingMs?.let {
@@ -266,9 +271,11 @@ private fun RadarCameraRow(
         (camera.osmSyncStatus == OsmSyncStatus.FAILED || camera.osmSyncStatus == OsmSyncStatus.PENDING)
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .rgbField(ThemeField.SURFACE, RgbPart.BACKGROUND),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        colors = CardDefaults.cardColors(containerColor = colors.surface)
     ) {
         Column(
             modifier = Modifier
@@ -293,14 +300,14 @@ private fun RadarCameraRow(
                         Text(
                             text = remainingText,
                             style = MaterialTheme.typography.bodySmall,
-                            color = SlowSoleAmber
+                            color = colors.warning
                         )
                     }
                     if (camera.source == RadarSource.USER_FIXED_OSM) {
                         Text(
                             text = camera.osmSyncMessage ?: camera.osmSyncStatus.displayNameDe,
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (camera.osmSyncStatus == OsmSyncStatus.SYNCED) SlowSoleGreen else SlowSoleCyan
+                            color = if (camera.osmSyncStatus == OsmSyncStatus.SYNCED) colors.ok else colors.info
                         )
                     }
                 }

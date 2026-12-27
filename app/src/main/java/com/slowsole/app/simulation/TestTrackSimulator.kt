@@ -114,6 +114,7 @@ class TestTrackSimulator(
 
     fun updateSettings(settings: UserSettings) {
         latestSettings = settings
+        overlayManager.updateSignPalette(settings.themePalettes?.sign ?: com.slowsole.app.ui.theme.SignPalette.Default)
     }
 
     fun start(settings: UserSettings) {

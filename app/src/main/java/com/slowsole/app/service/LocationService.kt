@@ -110,6 +110,9 @@ class LocationService : Service() {
         serviceScope.launch {
             app.settingsRepository.settingsFlow.collect { settings ->
                 currentSettings = settings
+                app.overlayManager.updateSignPalette(
+                    settings.themePalettes?.sign ?: com.slowsole.app.ui.theme.SignPalette.Default
+                )
                 app.voiceController.updateRuntimeSettings(
                     outputMode = settings.audioOutputMode,
                     defaultRadarType = settings.defaultReportedRadarType

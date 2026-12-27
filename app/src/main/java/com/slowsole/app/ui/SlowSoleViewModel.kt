@@ -22,6 +22,7 @@ import com.slowsole.app.domain.voice.RadarPlacementOffset
 import com.slowsole.app.service.LiveDrivingState
 import com.slowsole.app.service.LocationService
 import com.slowsole.app.simulation.DemoSimulationState
+import com.slowsole.app.ui.theme.ThemePaletteConfig
 import com.slowsole.app.ui.util.PermissionAndSystemHelper
 import com.slowsole.app.ui.util.S24PermissionChecklist
 import com.slowsole.app.voice.VoicePipelineState
@@ -244,6 +245,23 @@ class SlowSoleViewModel(application: Application) : AndroidViewModel(application
     fun setDefaultReportedRadarType(type: RadarType) = viewModelScope.launch { app.settingsRepository.setDefaultReportedRadarType(type) }
     fun setAutoFetchOsm(enabled: Boolean) = viewModelScope.launch { app.settingsRepository.setAutoFetchOsmEnabled(enabled) }
     fun setOsmSignature(sig: String) = viewModelScope.launch { app.settingsRepository.setOsmContributorSignature(sig) }
+    fun setShowDemoTab(enabled: Boolean) = viewModelScope.launch { app.settingsRepository.setShowDemoTab(enabled) }
+    fun setRgbModeEnabled(enabled: Boolean) = viewModelScope.launch { app.settingsRepository.setRgbModeEnabled(enabled) }
+
+    fun setThemePalettes(config: ThemePaletteConfig) = viewModelScope.launch {
+        app.settingsRepository.setThemePalettes(config)
+        app.testTrackSimulator.updateSettings(settings.value)
+    }
+
+    fun resetThemePalettes() = viewModelScope.launch {
+        app.settingsRepository.setThemePalettes(null)
+        _snackbarMessage.value = "Farben auf Standard zurückgesetzt"
+    }
+
+    fun exitRgbMode() = viewModelScope.launch {
+        app.settingsRepository.setRgbModeEnabled(false)
+        _snackbarMessage.value = "RGB-Modus beendet – Einstellungen gespeichert"
+    }
 
     fun previewSound(soundId: String) {
         app.alertAudioPlayer.playAlertSound(

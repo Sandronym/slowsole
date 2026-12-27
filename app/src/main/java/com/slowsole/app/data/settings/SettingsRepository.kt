@@ -11,6 +11,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.slowsole.app.domain.model.CarBluetoothDevice
 import com.slowsole.app.domain.model.RadarType
 import com.slowsole.app.domain.model.WarningConfig
+import com.slowsole.app.ui.theme.ThemePaletteConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
@@ -52,7 +53,10 @@ data class UserSettings(
     val defaultReportedRadarType: RadarType = RadarType.MOBILE,
     val autoFetchOsmEnabled: Boolean = true,
     val osmCacheMaxAgeHours: Int = 72,
-    val osmContributorSignature: String = "SlowSole"
+    val osmContributorSignature: String = "SlowSole",
+    val showDemoTab: Boolean = true,
+    val rgbModeEnabled: Boolean = false,
+    val themePalettes: ThemePaletteConfig? = null
 ) {
     fun toWarningConfig(): WarningConfig = WarningConfig(
         generalThresholdPercent = generalThresholdPercent,
@@ -66,9 +70,11 @@ class SettingsRepository(private val context: Context) {
     private val fastSyncPrefs = context.getSharedPreferences(FAST_SYNC_PREFS_NAME, Context.MODE_PRIVATE)
 
     val settingsFlow: Flow<UserSettings> = context.slowSoleDataStore.data.map { prefs ->
+        val themeMode = prefs[KEY_THEME_MODE]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
+            ?: ThemeMode.DARK
+        val paletteRaw = prefs[KEY_THEME_PALETTES]
         UserSettings(
-            themeMode = prefs[KEY_THEME_MODE]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
-                ?: ThemeMode.DARK,
+            themeMode = themeMode,
             autoStartOnBluetoothEnabled = prefs[KEY_AUTO_START_BT] ?: true,
             savedCarDevices = decodeCarDevices(prefs[KEY_SAVED_CARS]),
             generalThresholdPercent = prefs[KEY_GENERAL_THRESHOLD_PCT] ?: 10.0,
@@ -86,7 +92,12 @@ class SettingsRepository(private val context: Context) {
                 ?: RadarType.MOBILE,
             autoFetchOsmEnabled = prefs[KEY_AUTO_FETCH_OSM] ?: true,
             osmCacheMaxAgeHours = prefs[KEY_OSM_CACHE_HOURS] ?: 72,
-            osmContributorSignature = prefs[KEY_OSM_SIGNATURE] ?: "SlowSole"
+            osmContributorSignature = prefs[KEY_OSM_SIGNATURE] ?: "SlowSole",
+            showDemoTab = prefs[KEY_SHOW_DEMO_TAB] ?: true,
+            rgbModeEnabled = prefs[KEY_RGB_MODE] ?: false,
+            themePalettes = paletteRaw?.takeIf { it.isNotBlank() }?.let {
+                runCatching { ThemePaletteConfig.decode(it, dark = themeMode != ThemeMode.LIGHT) }.getOrNull()
+            }
         )
     }
 
@@ -148,6 +159,11 @@ class SettingsRepository(private val context: Context) {
     suspend fun setDefaultReportedRadarType(type: RadarType) = update { it[KEY_DEFAULT_RADAR_TYPE] = type.name }
     suspend fun setAutoFetchOsmEnabled(enabled: Boolean) = update { it[KEY_AUTO_FETCH_OSM] = enabled }
     suspend fun setOsmContributorSignature(sig: String) = update { it[KEY_OSM_SIGNATURE] = sig.trim().ifBlank { "SlowSole" } }
+    suspend fun setShowDemoTab(enabled: Boolean) = update { it[KEY_SHOW_DEMO_TAB] = enabled }
+    suspend fun setRgbModeEnabled(enabled: Boolean) = update { it[KEY_RGB_MODE] = enabled }
+    suspend fun setThemePalettes(config: ThemePaletteConfig?) = update { prefs ->
+        if (config == null) prefs.remove(KEY_THEME_PALETTES) else prefs[KEY_THEME_PALETTES] = config.toJson()
+    }
 
     private suspend fun update(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         context.slowSoleDataStore.edit(block)
@@ -173,6 +189,9 @@ class SettingsRepository(private val context: Context) {
         private val KEY_AUTO_FETCH_OSM = booleanPreferencesKey("auto_fetch_osm")
         private val KEY_OSM_CACHE_HOURS = intPreferencesKey("osm_cache_hours")
         private val KEY_OSM_SIGNATURE = stringPreferencesKey("osm_signature")
+        private val KEY_SHOW_DEMO_TAB = booleanPreferencesKey("show_demo_tab")
+        private val KEY_RGB_MODE = booleanPreferencesKey("rgb_mode_enabled")
+        private val KEY_THEME_PALETTES = stringPreferencesKey("theme_palettes_json")
 
         fun encodeCarDevices(devices: List<CarBluetoothDevice>): String {
             val arr = JSONArray()

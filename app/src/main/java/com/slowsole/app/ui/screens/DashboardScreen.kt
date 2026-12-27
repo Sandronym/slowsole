@@ -3,6 +3,7 @@ package com.slowsole.app.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +22,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.BluetoothDisabled
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.GpsOff
 import androidx.compose.material.icons.filled.Mic
@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -37,10 +38,16 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,12 +60,15 @@ import androidx.compose.ui.unit.sp
 import com.slowsole.app.data.settings.UserSettings
 import com.slowsole.app.domain.model.WarningLevel
 import com.slowsole.app.service.LiveDrivingState
-import com.slowsole.app.ui.theme.SlowSoleAmber
-import com.slowsole.app.ui.theme.SlowSoleGreen
-import com.slowsole.app.ui.theme.SlowSoleRed
+import com.slowsole.app.ui.theme.RgbPart
+import com.slowsole.app.ui.theme.ThemeField
+import com.slowsole.app.ui.theme.rgbField
+import com.slowsole.app.ui.theme.slowSoleColors
 import com.slowsole.app.ui.util.S24PermissionChecklist
 import com.slowsole.app.voice.VoicePipelineState
 import kotlin.math.roundToInt
+
+private enum class CockpitThresholdEditor { GENERAL, RADAR }
 
 @Composable
 fun DashboardScreen(
@@ -69,11 +79,14 @@ fun DashboardScreen(
     onStartManualDrive: () -> Unit,
     onStopManualDrive: () -> Unit,
     onOpenSetup: () -> Unit,
-    onOpenDemo: () -> Unit,
-    onTriggerVoiceReport: () -> Unit
+    onTriggerVoiceReport: () -> Unit,
+    onSetGeneralThreshold: (Double) -> Unit,
+    onSetRadarThreshold: (Double) -> Unit
 ) {
+    val colors = slowSoleColors
     val gpsActive = drivingState.isServiceRunning
     val compactButtonPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+    var thresholdEditor by remember { mutableStateOf<CockpitThresholdEditor?>(null) }
 
     Column(
         modifier = Modifier
@@ -86,13 +99,15 @@ fun DashboardScreen(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val gpsField = if (gpsActive) ThemeField.OK else ThemeField.INACTIVE
             Surface(
+                modifier = Modifier.rgbField(gpsField, RgbPart.BACKGROUND),
                 shape = RoundedCornerShape(12.dp),
-                color = if (gpsActive) SlowSoleGreen.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surface,
+                color = if (gpsActive) colors.ok.copy(alpha = 0.16f) else colors.surface,
                 border = BorderStroke(
                     width = 1.dp,
-                    color = if (gpsActive) SlowSoleGreen.copy(alpha = 0.5f)
-                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                    color = if (gpsActive) colors.palette.color(ThemeField.OK, RgbPart.BORDER)
+                    else colors.inactiveBorder
                 )
             ) {
                 Box(
@@ -102,9 +117,10 @@ fun DashboardScreen(
                     Icon(
                         imageVector = if (gpsActive) Icons.Default.GpsFixed else Icons.Default.GpsOff,
                         contentDescription = if (gpsActive) "GPS aktiv" else "GPS aus",
-                        tint = if (gpsActive) SlowSoleGreen.copy(alpha = 0.9f)
-                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.size(24.dp)
+                        tint = if (gpsActive) colors.ok else colors.onInactive,
+                        modifier = Modifier
+                            .size(24.dp)
+                            .rgbField(gpsField, RgbPart.ICON)
                     )
                 }
             }
@@ -120,7 +136,8 @@ fun DashboardScreen(
                     text = "SlowSole",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1
+                    maxLines = 1,
+                    modifier = Modifier.rgbField(ThemeField.BACKGROUND, RgbPart.TEXT)
                 )
                 Text(
                     text = if (drivingState.isServiceRunning) {
@@ -131,7 +148,7 @@ fun DashboardScreen(
                         "Noch kein Auto-Bluetooth gewählt"
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = colors.onNeutral,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -139,9 +156,10 @@ fun DashboardScreen(
 
             // Warner status (right top corner)
             Surface(
+                modifier = Modifier.rgbField(if (drivingState.isServiceRunning) ThemeField.OK else ThemeField.INACTIVE, RgbPart.BACKGROUND),
                 shape = RoundedCornerShape(50),
-                color = if (drivingState.isServiceRunning) SlowSoleGreen.copy(alpha = 0.2f)
-                else MaterialTheme.colorScheme.surfaceVariant
+                color = if (drivingState.isServiceRunning) colors.ok.copy(alpha = 0.2f)
+                else colors.inactive
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -151,17 +169,19 @@ fun DashboardScreen(
                         imageVector = if (drivingState.isServiceRunning) Icons.Default.BluetoothConnected
                         else Icons.Default.BluetoothDisabled,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = if (drivingState.isServiceRunning) SlowSoleGreen
-                        else MaterialTheme.colorScheme.onSurfaceVariant
+                        modifier = Modifier
+                            .size(16.dp)
+                            .rgbField(if (drivingState.isServiceRunning) ThemeField.OK else ThemeField.INACTIVE, RgbPart.ICON),
+                        tint = if (drivingState.isServiceRunning) colors.ok
+                        else colors.onInactive
                     )
                     Spacer(Modifier.width(5.dp))
                     Text(
                         text = if (drivingState.isServiceRunning) "AKTIV" else "STANDBY",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = if (drivingState.isServiceRunning) SlowSoleGreen
-                        else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (drivingState.isServiceRunning) colors.ok
+                        else colors.onInactive
                     )
                 }
             }
@@ -172,8 +192,9 @@ fun DashboardScreen(
             (settings.autoStartOnBluetoothEnabled && settings.savedCarDevices.isEmpty())
         ) {
             Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                modifier = Modifier.rgbField(ThemeField.PRIMARY, RgbPart.BACKGROUND),
+                colors = CardDefaults.cardColors(containerColor = colors.neutral),
+                border = BorderStroke(1.dp, colors.primaryBorder),
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Row(
@@ -185,8 +206,10 @@ fun DashboardScreen(
                     Icon(
                         imageVector = Icons.Default.Warning,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
+                        tint = colors.primary,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .rgbField(ThemeField.PRIMARY, RgbPart.ICON)
                     )
                     Spacer(Modifier.width(8.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -214,6 +237,7 @@ fun DashboardScreen(
                     Spacer(Modifier.width(8.dp))
                     FilledTonalButton(
                         onClick = onOpenSetup,
+                        modifier = Modifier.rgbField(ThemeField.PRIMARY, RgbPart.BACKGROUND),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Text("Öffnen", maxLines = 1)
@@ -222,7 +246,7 @@ fun DashboardScreen(
             }
         }
 
-        // Two compact rule boxes side by side
+        // Two compact rule boxes side by side; tapping the percentage edits the slider.
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -230,35 +254,38 @@ fun DashboardScreen(
             RuleSummaryBox(
                 modifier = Modifier.weight(1f),
                 title = "Generell",
-                valueText = "> ${settings.generalThresholdPercent.roundToInt()} %",
+                valueText = "${settings.generalThresholdPercent.roundToInt()} %",
                 subtitle = "Warnung über Limit",
-                accent = SlowSoleAmber
+                field = ThemeField.WARNING,
+                onClick = { thresholdEditor = CockpitThresholdEditor.GENERAL }
             )
             RuleSummaryBox(
                 modifier = Modifier.weight(1f),
                 title = "Radar",
                 valueText = "${settings.radarThresholdPercent.roundToInt()} %",
                 subtitle = "${settings.radarDistanceMeters.roundToInt()} m vor Radar",
-                accent = SlowSoleRed
+                field = ThemeField.ALERT,
+                onClick = { thresholdEditor = CockpitThresholdEditor.RADAR }
             )
         }
 
         // Main speedometer & speed limit card (fills remaining height, fixed screen)
         val cardBorderColor = when (drivingState.warningLevel) {
-            WarningLevel.RADAR_ALERT -> SlowSoleRed
-            WarningLevel.GENERAL_OVERSPEED -> SlowSoleAmber
-            WarningLevel.NONE -> MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+            WarningLevel.RADAR_ALERT -> colors.alert
+            WarningLevel.GENERAL_OVERSPEED -> colors.warning
+            WarningLevel.NONE -> colors.surfaceBorder
         }
         val cardBg = when (drivingState.warningLevel) {
-            WarningLevel.RADAR_ALERT -> SlowSoleRed.copy(alpha = 0.16f)
-            WarningLevel.GENERAL_OVERSPEED -> SlowSoleAmber.copy(alpha = 0.14f)
-            WarningLevel.NONE -> MaterialTheme.colorScheme.surface
+            WarningLevel.RADAR_ALERT -> colors.alert.copy(alpha = 0.16f)
+            WarningLevel.GENERAL_OVERSPEED -> colors.warning.copy(alpha = 0.14f)
+            WarningLevel.NONE -> colors.surface
         }
 
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .weight(1f)
+                .rgbField(ThemeField.SURFACE, RgbPart.BACKGROUND),
             shape = RoundedCornerShape(24.dp),
             colors = CardDefaults.cardColors(containerColor = cardBg),
             border = BorderStroke(2.dp, cardBorderColor)
@@ -288,16 +315,17 @@ fun DashboardScreen(
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
                         color = when (drivingState.warningLevel) {
-                            WarningLevel.RADAR_ALERT -> SlowSoleRed
-                            WarningLevel.GENERAL_OVERSPEED -> SlowSoleAmber
-                            WarningLevel.NONE -> MaterialTheme.colorScheme.onSurface
-                        }
+                            WarningLevel.RADAR_ALERT -> colors.alert
+                            WarningLevel.GENERAL_OVERSPEED -> colors.warning
+                            WarningLevel.NONE -> colors.onSurface
+                        },
+                        modifier = Modifier.rgbField(ThemeField.SURFACE, RgbPart.TEXT)
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = "km/h",
                         style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = colors.onNeutral,
                         modifier = Modifier.padding(bottom = 7.dp)
                     )
                 }
@@ -309,6 +337,11 @@ fun DashboardScreen(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val statusField = when (drivingState.warningLevel) {
+                        WarningLevel.RADAR_ALERT -> ThemeField.ALERT
+                        WarningLevel.GENERAL_OVERSPEED -> ThemeField.WARNING
+                        WarningLevel.NONE -> ThemeField.OK
+                    }
                     Icon(
                         imageVector = when (drivingState.warningLevel) {
                             WarningLevel.RADAR_ALERT -> Icons.Default.Radar
@@ -316,11 +349,13 @@ fun DashboardScreen(
                             WarningLevel.NONE -> Icons.Default.CheckCircle
                         },
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier
+                            .size(16.dp)
+                            .rgbField(statusField, RgbPart.ICON),
                         tint = when (drivingState.warningLevel) {
-                            WarningLevel.RADAR_ALERT -> SlowSoleRed
-                            WarningLevel.GENERAL_OVERSPEED -> SlowSoleAmber
-                            WarningLevel.NONE -> SlowSoleGreen
+                            WarningLevel.RADAR_ALERT -> colors.alert
+                            WarningLevel.GENERAL_OVERSPEED -> colors.warning
+                            WarningLevel.NONE -> colors.ok
                         }
                     )
                     Spacer(Modifier.width(6.dp))
@@ -330,7 +365,8 @@ fun DashboardScreen(
                         fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.rgbField(statusField, RgbPart.TEXT)
                     )
                 }
             }
@@ -339,9 +375,11 @@ fun DashboardScreen(
         // Nearest radar compact strip
         drivingState.nearestRadar?.let { match ->
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .rgbField(ThemeField.SURFACE, RgbPart.BACKGROUND),
                 shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                colors = CardDefaults.cardColors(containerColor = colors.surface)
             ) {
                 Row(
                     modifier = Modifier
@@ -349,11 +387,18 @@ fun DashboardScreen(
                         .padding(horizontal = 12.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val radarField = if (drivingState.warningLevel == WarningLevel.RADAR_ALERT) {
+                        ThemeField.ALERT
+                    } else {
+                        ThemeField.WARNING
+                    }
                     Icon(
                         imageVector = Icons.Default.Radar,
                         contentDescription = null,
-                        tint = if (drivingState.warningLevel == WarningLevel.RADAR_ALERT) SlowSoleRed else SlowSoleAmber,
-                        modifier = Modifier.size(20.dp)
+                        tint = if (drivingState.warningLevel == WarningLevel.RADAR_ALERT) colors.alert else colors.warning,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .rgbField(radarField, RgbPart.ICON)
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
@@ -368,56 +413,51 @@ fun DashboardScreen(
                     Text(
                         text = "${match.distanceMeters.roundToInt()} m · ${match.camera.speedLimitKmh ?: "?"} km/h",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = colors.onNeutral,
                         maxLines = 1
                     )
                 }
             }
         }
 
-        // Start/Stop Manual Drive + Open Demo Test Track
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (drivingState.isServiceRunning) {
-                Button(
-                    onClick = onStopManualDrive,
-                    modifier = Modifier.weight(1f),
-                    contentPadding = compactButtonPadding,
-                    colors = ButtonDefaults.buttonColors(containerColor = SlowSoleRed)
-                ) {
-                    Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Fahrt stoppen", maxLines = 1)
-                }
-            } else {
-                Button(
-                    onClick = onStartManualDrive,
-                    modifier = Modifier.weight(1f),
-                    contentPadding = compactButtonPadding
-                ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Fahrt starten", maxLines = 1)
-                }
+        // Start/Stop Manual Drive (no test track button here – Demo tab is toggled in settings)
+        if (drivingState.isServiceRunning) {
+            Button(
+                onClick = onStopManualDrive,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .rgbField(ThemeField.ALERT, RgbPart.BACKGROUND),
+                contentPadding = compactButtonPadding,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.alert,
+                    contentColor = colors.alertText
+                )
+            ) {
+                Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Fahrt stoppen", maxLines = 1)
             }
-            OutlinedButton(
-                onClick = onOpenDemo,
-                modifier = Modifier.weight(1f),
+        } else {
+            Button(
+                onClick = onStartManualDrive,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .rgbField(ThemeField.PRIMARY, RgbPart.BACKGROUND),
                 contentPadding = compactButtonPadding
             ) {
-                Icon(Icons.Default.DirectionsCar, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Teststrecke", maxLines = 1)
+                Text("Fahrt starten", maxLines = 1)
             }
         }
 
         // Voice "Hey Radar" Quick Action Card (compact)
         Card(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .rgbField(ThemeField.SURFACE, RgbPart.BACKGROUND),
             shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            colors = CardDefaults.cardColors(containerColor = colors.surface)
         ) {
             Row(
                 modifier = Modifier
@@ -435,8 +475,8 @@ fun DashboardScreen(
                     Text(
                         text = voiceState.lastConfirmationDe ?: voiceState.statusTextDe,
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (voiceState.lastConfirmationDe != null) SlowSoleGreen
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (voiceState.lastConfirmationDe != null) colors.ok
+                        else colors.onNeutral,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -445,7 +485,9 @@ fun DashboardScreen(
                 Button(
                     onClick = onTriggerVoiceReport,
                     shape = CircleShape,
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier
+                        .size(44.dp)
+                        .rgbField(ThemeField.PRIMARY, RgbPart.BACKGROUND),
                     contentPadding = PaddingValues(0.dp)
                 ) {
                     Icon(
@@ -457,6 +499,46 @@ fun DashboardScreen(
             }
         }
     }
+
+    thresholdEditor?.let { editor ->
+        val isGeneral = editor == CockpitThresholdEditor.GENERAL
+        val stored = if (isGeneral) settings.generalThresholdPercent else settings.radarThresholdPercent
+        var draft by remember(editor) { mutableFloatStateOf(stored.toFloat()) }
+        AlertDialog(
+            onDismissRequest = { thresholdEditor = null },
+            title = {
+                Text(
+                    text = if (isGeneral) "Generell über Limit" else "Radar über Limit",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "${draft.roundToInt()} %",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (isGeneral) colors.warning else colors.alert
+                    )
+                    Slider(
+                        value = draft,
+                        onValueChange = { value ->
+                            draft = value
+                            val rounded = value.roundToInt().toDouble()
+                            if (isGeneral) onSetGeneralThreshold(rounded) else onSetRadarThreshold(rounded)
+                        },
+                        valueRange = if (isGeneral) 0f..30f else 0f..20f
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { thresholdEditor = null }) { Text("Fertig") }
+            }
+        )
+    }
 }
 
 @Composable
@@ -465,13 +547,20 @@ private fun RuleSummaryBox(
     title: String,
     valueText: String,
     subtitle: String,
-    accent: Color
+    field: ThemeField,
+    onClick: () -> Unit
 ) {
+    val colors = slowSoleColors
+    val accent = colors.palette.color(field, RgbPart.BACKGROUND)
+    val border = colors.palette.color(field, RgbPart.BORDER)
+    val accentText = colors.palette.color(field, RgbPart.TEXT)
     Card(
-        modifier = modifier,
+        modifier = modifier
+            .rgbField(field, RgbPart.BACKGROUND)
+            .clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+        colors = CardDefaults.cardColors(containerColor = colors.surface),
+        border = BorderStroke(1.dp, border.copy(alpha = 0.65f))
     ) {
         Column(
             modifier = Modifier
@@ -484,19 +573,21 @@ private fun RuleSummaryBox(
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 color = accent,
-                maxLines = 1
+                maxLines = 1,
+                modifier = Modifier.rgbField(field, RgbPart.TEXT)
             )
             Text(
                 text = valueText,
                 fontSize = 27.sp,
                 lineHeight = 30.sp,
                 fontWeight = FontWeight.ExtraBold,
-                maxLines = 1
+                maxLines = 1,
+                color = colors.onSurface
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = accentText,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -507,19 +598,22 @@ private fun RuleSummaryBox(
 
 @Composable
 fun SpeedLimitSignBadge(limitKmh: Int?, sizeDp: Int = 80) {
+    val colors = slowSoleColors
     Box(
         modifier = Modifier
             .size(sizeDp.dp)
             .clip(CircleShape)
-            .background(Color.Black)
-            .border(width = (sizeDp * 0.11f).dp, color = Color(0xFFDC2626), shape = CircleShape),
+            .background(colors.signBackground)
+            .border(width = (sizeDp * 0.11f).dp, color = colors.signBorder, shape = CircleShape)
+            .rgbField(ThemeField.SIGN, RgbPart.BACKGROUND),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = limitKmh?.toString() ?: "--",
-            color = Color.White,
+            color = colors.signText,
             fontSize = (sizeDp * 0.36f).sp,
-            fontWeight = FontWeight.ExtraBold
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.rgbField(ThemeField.SIGN, RgbPart.TEXT)
         )
     }
 }

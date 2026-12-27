@@ -20,6 +20,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.slowsole.app.domain.model.WarningEvaluation
 import com.slowsole.app.domain.model.WarningLevel
+import com.slowsole.app.ui.theme.SignPalette
+import com.slowsole.app.ui.theme.hslToArgb
 import kotlin.math.roundToInt
 
 /**
@@ -43,6 +45,42 @@ class WarningOverlayManager(private val context: Context) {
     private var blinkAnimator: ObjectAnimator? = null
     private var currentRenderedLevel: WarningLevel = WarningLevel.NONE
     private var dismissedUntilMs: Long = 0L
+
+    private var signBgInt: Int = hslToArgb(
+        SignPalette.Default.background.hue,
+        SignPalette.Default.background.saturation,
+        SignPalette.Default.background.luminance
+    )
+    private var signBorderInt: Int = hslToArgb(
+        SignPalette.Default.border.hue,
+        SignPalette.Default.border.saturation,
+        SignPalette.Default.border.luminance
+    )
+    private var signTextInt: Int = hslToArgb(
+        SignPalette.Default.text.hue,
+        SignPalette.Default.text.saturation,
+        SignPalette.Default.text.luminance
+    )
+
+    fun updateSignPalette(palette: SignPalette) {
+        mainHandler.post {
+            signBgInt = hslToArgb(
+                palette.background.hue,
+                palette.background.saturation,
+                palette.background.luminance
+            )
+            signBorderInt = hslToArgb(
+                palette.border.hue,
+                palette.border.saturation,
+                palette.border.luminance
+            )
+            signTextInt = hslToArgb(
+                palette.text.hue,
+                palette.text.saturation,
+                palette.text.luminance
+            )
+        }
+    }
 
     fun canDrawOverlays(): Boolean = Settings.canDrawOverlays(context)
 
@@ -88,10 +126,11 @@ class WarningOverlayManager(private val context: Context) {
         // Circular EU speed limit sign
         val signBg = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(Color.WHITE)
-            setStroke(dp(5), Color.parseColor("#DC2626"))
+            setColor(signBgInt)
+            setStroke(dp(5), signBorderInt)
         }
         signBadgeContainer?.background = signBg
+        signTextView?.setTextColor(signTextInt)
         signTextView?.text = evaluation.speedLimitKmh?.toString() ?: "!"
 
         speedTextView?.text = "${evaluation.currentSpeedKmh.roundToInt()} km/h"
@@ -137,7 +176,7 @@ class WarningOverlayManager(private val context: Context) {
             }
         }
         val signLabel = TextView(context).apply {
-            setTextColor(Color.parseColor("#111827"))
+            setTextColor(signTextInt)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
