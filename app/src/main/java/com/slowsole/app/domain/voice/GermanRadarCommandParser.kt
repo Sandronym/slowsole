@@ -102,8 +102,8 @@ object GermanRadarCommandParser {
 
     // Speed limit patterns (tolerant to ASR misrecognitions like "kmh", "km h", "gramm aha")
     private val explicitSpeedPatterns = listOf(
-        Regex("""(?:für|fuer|bei|tempo|limit|max|erlaubt|zone|mit)\s*(\d{2,3})\s*(?:km\s*/?\s*h|kmh|ka\s*em\s*ha|stundenkilometer|gramm\s*aha|er)?\b""", RegexOption.IGNORE_CASE),
-        Regex("""(\d{2,3})\s*(?:km\s*/?\s*h|kmh|ka\s*em\s*ha|stundenkilometer|gramm\s*aha)\b""", RegexOption.IGNORE_CASE),
+        Regex("""(?:für|fuer|bei|tempo|limit|max|erlaubt|zone|mit)\s*(\d{2,3})\s*(?:km\s*/?\s*h|kmh|ka\s*em\s*ha|stundenkilometer|kilometer[n]?\s+pro\s+stunde[n]?|gramm\s*aha|er)?\b""", RegexOption.IGNORE_CASE),
+        Regex("""(\d{2,3})\s*(?:km\s*/?\s*h|kmh|ka\s*em\s*ha|stundenkilometer|kilometer[n]?\s+pro\s+stunde[n]?|gramm\s*aha)\b""", RegexOption.IGNORE_CASE),
         Regex("""(\d{2,3})\s*er\s*(?:zone|limit|blitzer|radar|schild)""", RegexOption.IGNORE_CASE)
     )
 

@@ -102,4 +102,15 @@ class GeminiStyleCommandParserTest {
         assertEquals(RadarPlacementOffset.BehindMeters(200.0), parsed.placement)
         assertEquals(null, parsed.speedLimitKmh)
     }
+
+    @Test
+    fun parsesNeuerRadarAheadSpokenKilometerProStunde() {
+        val parsed = GermanRadarCommandParser.parse(
+            "Neuer Radar in hundert Metern für hundert Kilometer pro Stunde"
+        )
+        assertEquals(RadarType.MOBILE, parsed.radarType)
+        assertEquals(RadarPlacementOffset.AheadMeters(100.0), parsed.placement)
+        assertEquals(100, parsed.speedLimitKmh)
+        assertTrue(parsed.recognizedKeywords)
+    }
 }

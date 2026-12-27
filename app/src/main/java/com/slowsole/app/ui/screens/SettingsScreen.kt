@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.CheckCircle
@@ -118,6 +119,7 @@ fun SettingsScreen(
     var showCarsDialog by remember { mutableStateOf(false) }
     var showPermissionsDialog by remember { mutableStateOf(false) }
     var showBatteryDialog by remember { mutableStateOf(false) }
+    var showGeminiDialog by remember { mutableStateOf(false) }
 
     val runtimePermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -253,6 +255,23 @@ fun SettingsScreen(
                 )
             }
         }
+
+        // 2b. Optional Gemini automation via AccessibilityService
+        CompactEntryCard(
+            icon = Icons.Default.AutoAwesome,
+            iconTint = if (permissions.geminiAccessibilityEnabled) SlowSoleGreen else SlowSoleAmber,
+            title = "Gemini-Automatik",
+            subtitle = if (permissions.geminiAccessibilityEnabled) {
+                "Aktiv – „Neuer Radar …“ im Gemini-Fenster wird automatisch gemeldet"
+            } else {
+                "Nicht aktiv – Bedienungshilfe aktivieren"
+            },
+            subtitleColor = if (permissions.geminiAccessibilityEnabled) SlowSoleGreen else SlowSoleAmber,
+            onClick = {
+                onRefreshStatus()
+                showGeminiDialog = true
+            }
+        )
 
         // 3. Permissions collapsed into a single entry that opens a dialog
         val missingPermissions = listOf(
@@ -644,6 +663,52 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showCarsDialog = false }) { Text("Fertig") }
+            }
+        )
+    }
+
+    // --- Gemini automation dialog ---
+    if (showGeminiDialog) {
+        AlertDialog(
+            onDismissRequest = { showGeminiDialog = false },
+            title = { Text("Gemini-Automatik") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 460.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = if (permissions.geminiAccessibilityEnabled) {
+                            "Aktiv. SlowSole liest im Gemini-Fenster nur Sätze wie „Neuer Radar in 100 m für 100 km/h“ oder „Neuer Blitzer vor 100 m für 100 km/h“ und meldet sie während einer laufenden Fahrt automatisch."
+                        } else {
+                            "Inaktiv. Aktiviere SlowSole unter Android-Einstellungen → Bedienungshilfen (bzw. „Bildschirmleser“). Dann werden „Neuer Radar …“-Ansagen im Gemini-Fenster automatisch gemeldet – ohne Teilen-Menü."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (permissions.geminiAccessibilityEnabled) SlowSoleGreen
+                        else MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Hinweise:\n• Funktioniert nur während einer aktiven Fahrt mit GPS-Position.\n• Es werden keine anderen Texte gespeichert oder gesendet.\n• Bei per APK installierten Apps ggf. zuerst in App-Info → ⋮ → „Eingeschränkte Einstellungen zulassen“ erlauben.\n• SlowSole liest den Befehl direkt; Geminis Teilen-Button muss nicht gedrückt werden.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = { PermissionAndSystemHelper.openAccessibilitySettings(context) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            if (permissions.geminiAccessibilityEnabled) "Bedienungshilfen prüfen"
+                            else "Bedienungshilfe aktivieren",
+                            maxLines = 1
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showGeminiDialog = false }) { Text("Schließen") }
             }
         )
     }

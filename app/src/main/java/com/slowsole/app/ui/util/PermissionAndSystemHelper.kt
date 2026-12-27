@@ -3,6 +3,7 @@ package com.slowsole.app.ui.util
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -12,6 +13,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.slowsole.app.domain.model.CarBluetoothDevice
+import com.slowsole.app.service.GeminiRadarAccessibilityService
 
 data class S24PermissionChecklist(
     val fineLocation: Boolean,
@@ -20,7 +22,8 @@ data class S24PermissionChecklist(
     val overlayPermission: Boolean,
     val postNotifications: Boolean,
     val recordAudio: Boolean,
-    val batteryOptimizationIgnored: Boolean
+    val batteryOptimizationIgnored: Boolean,
+    val geminiAccessibilityEnabled: Boolean = false
 ) {
     val criticalMissingCount: Int
         get() = listOf(
@@ -73,8 +76,26 @@ object PermissionAndSystemHelper {
             overlayPermission = overlay,
             postNotifications = notifications,
             recordAudio = audio,
-            batteryOptimizationIgnored = batteryIgnored
+            batteryOptimizationIgnored = batteryIgnored,
+            geminiAccessibilityEnabled = isAccessibilityServiceEnabled(context)
         )
+    }
+
+    fun isAccessibilityServiceEnabled(context: Context): Boolean {
+        val expected = ComponentName(context, GeminiRadarAccessibilityService::class.java)
+        val enabled = Settings.Secure.getString(
+            context.contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ) ?: return false
+        return enabled.split(':').any { entry ->
+            ComponentName.unflattenFromString(entry.trim()) == expected
+        }
+    }
+
+    fun openAccessibilitySettings(context: Context) {
+        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(intent) }
     }
 
     @SuppressLint("MissingPermission")

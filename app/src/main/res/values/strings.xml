@@ -8,4 +8,6 @@
     <string name="report_radar_label">Neuer Blitzer</string>
     <string name="shortcut_report_short">Neuer Blitzer</string>
     <string name="shortcut_report_long">Neuen Blitzer melden</string>
+    <string name="gemini_accessibility_label">SlowSole Gemini-Automatik</string>
+    <string name="accessibility_gemini_description">Erkennt im Gemini-Fenster Sätze wie „Neuer Radar in 100 m für 100 km/h“ und meldet den Blitzer automatisch in SlowSole, solange eine Fahrt läuft.</string>
 </resources>
