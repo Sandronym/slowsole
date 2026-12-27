@@ -451,10 +451,10 @@ class HeyRadarVoiceController(
         )
         scope.launch {
             val parsed = GermanRadarCommandParser.parse(transcript, currentDefaultRadarType)
-            if (!parsed.isPlausibleRadarReport) {
+            if (!parsed.isExecutableCommand) {
                 _state.value = _state.value.copy(
                     lastHeardTranscript = transcript,
-                    statusTextDe = "Kein Blitzer-Befehl erkannt – nichts gespeichert"
+                    statusTextDe = "Kein gültiger Befehl erkannt – nichts geändert"
                 )
                 delay(900L)
                 resumeStandbyIfActive()
@@ -463,9 +463,10 @@ class HeyRadarVoiceController(
 
             // Guard against duplicate delivery from Vosk result/final callbacks or an echo loop.
             val nowMs = System.currentTimeMillis()
-            val signature = "${parsed.radarType}|${parsed.placement}|${parsed.speedLimitKmh}|" +
+            val signature = "${parsed.action}|${parsed.radarType}|${parsed.placement}|${parsed.speedLimitKmh}|" +
                 transcript.trim().lowercase(Locale.GERMAN)
-            if (signature == lastHandledSignature && nowMs - lastHandledAtMs < 12_000L) {
+            val dedupeWindowMs = if (parsed.isDeleteCommand) 2_000L else 12_000L
+            if (signature == lastHandledSignature && nowMs - lastHandledAtMs < dedupeWindowMs) {
                 _state.value = _state.value.copy(
                     statusTextDe = "Befehl wurde gerade eben schon verarbeitet"
                 )
@@ -479,7 +480,9 @@ class HeyRadarVoiceController(
             val handler = commandHandler
             val confirmation = if (handler != null) {
                 runCatching { handler(parsed) }
-                    .getOrElse { "Radar konnte nicht gespeichert werden: ${it.message}" }
+                    .getOrElse { "Befehl konnte nicht ausgeführt werden: ${it.message}" }
+            } else if (parsed.isDeleteCommand) {
+                parsed.buildDeleteConfirmation(parsed.action.deleteCount)
             } else {
                 parsed.buildGermanConfirmation(parsed.speedLimitKmh)
             }

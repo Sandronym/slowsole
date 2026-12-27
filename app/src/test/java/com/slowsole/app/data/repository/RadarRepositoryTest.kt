@@ -153,6 +153,53 @@ class RadarRepositoryTest {
     }
 
     @Test
+    fun deleteMostRecentUserRadars_removesNewestUserEntriesOnly() = runTest {
+        val nowMs = 1_700_000_000_000L
+        val radarDao = InMemoryRadarCameraDao()
+        val repo = RadarRepository(
+            radarDao = radarDao,
+            roadDao = InMemoryRoadSegmentDao(),
+            tileDao = InMemoryTileCacheDao(),
+            overpassClient = OverpassApiClient(),
+            osmNoteClient = OsmNoteSubmissionClient(),
+            mobileSyncGateway = LocalOnlyMobileRadarSyncGateway(),
+            clockMs = { nowMs }
+        )
+        fun entity(id: String, source: String, createdMs: Long) = RadarCameraEntity(
+            id = id,
+            latitude = 48.1,
+            longitude = 11.5,
+            speedLimitKmh = 50,
+            type = RadarType.MOBILE.name,
+            source = source,
+            directionDegrees = 0f,
+            label = "Test",
+            tileKey = "0_0",
+            createdAtMs = createdMs,
+            expiresAtMs = null,
+            osmSyncStatus = OsmSyncStatus.NOT_APPLICABLE.name,
+            osmNoteId = null,
+            osmSyncMessage = null
+        )
+        radarDao.upsert(entity("old_user", "USER_MOBILE_24H", nowMs - 30_000L))
+        radarDao.upsert(entity("newest_user", "USER_FIXED_OSM", nowMs - 10_000L))
+        radarDao.upsert(entity("middle_user", "USER_MOBILE_24H", nowMs - 20_000L))
+        radarDao.upsert(entity("osm_cache", "OSM", nowMs - 5_000L))
+
+        val deletedOne = repo.deleteMostRecentUserRadars(1)
+        assertEquals(listOf("newest_user"), deletedOne.map { it.id })
+        assertTrue(radarDao.getAllActiveCameras(nowMs).none { it.id == "newest_user" })
+        assertTrue(radarDao.getAllActiveCameras(nowMs).any { it.id == "osm_cache" })
+
+        val deletedTwo = repo.deleteMostRecentUserRadars(2)
+        assertEquals(listOf("middle_user", "old_user"), deletedTwo.map { it.id })
+        assertTrue(radarDao.getAllActiveCameras(nowMs).none { it.source != "OSM" })
+        assertTrue(radarDao.getAllActiveCameras(nowMs).any { it.id == "osm_cache" })
+
+        assertTrue(repo.deleteMostRecentUserRadars(1).isEmpty())
+    }
+
+    @Test
     fun osmNoteText_containsStructuredSpeedCameraTags() {
         val cam = RadarCamera(
             id = "u1",

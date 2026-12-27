@@ -382,6 +382,22 @@ class RadarRepository(
         return pending.size
     }
 
+    /** Deletes the most recent user-created entries (mobile/fixed), newest first. Never deletes OSM cache data. */
+    suspend fun deleteMostRecentUserRadars(count: Int): List<RadarCamera> {
+        if (count <= 0) return emptyList()
+        val now = clockMs()
+        val userSources = setOf(RadarSource.USER_MOBILE_24H, RadarSource.USER_FIXED_OSM)
+        val targets = radarDao.getAllActiveCameras(now)
+            .map { it.toDomain() }
+            .filter { it.source in userSources && !it.isExpired(now) }
+            .sortedByDescending { it.createdAtMs }
+            .take(count)
+        for (camera in targets) {
+            radarDao.deleteById(camera.id)
+        }
+        return targets
+    }
+
     suspend fun deleteCamera(id: String) {
         radarDao.deleteById(id)
     }

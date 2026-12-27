@@ -9,6 +9,14 @@ sealed class RadarPlacementOffset {
     data class AheadMeters(val meters: Double) : RadarPlacementOffset()
 }
 
+enum class RadarCommandAction(val deleteCount: Int = 0) {
+    REPORT(0),
+    DELETE_LAST(1),
+    DELETE_LAST_TWO(2);
+
+    val isDelete: Boolean get() = deleteCount > 0
+}
+
 data class ParsedRadarCommand(
     val rawTranscript: String,
     val radarType: RadarType,
@@ -16,8 +24,28 @@ data class ParsedRadarCommand(
     val speedLimitKmh: Int?,
     val recognizedKeywords: Boolean,
     /** True only when the text really contains a radar report with at least one concrete detail. */
-    val isPlausibleRadarReport: Boolean = false
+    val isPlausibleRadarReport: Boolean = false,
+    val action: RadarCommandAction = RadarCommandAction.REPORT
 ) {
+    val isDeleteCommand: Boolean get() = action.isDelete
+
+    /** A command the voice pipeline may execute: either a plausible report or a valid delete command. */
+    val isExecutableCommand: Boolean get() = isDeleteCommand || isPlausibleRadarReport
+
+    fun buildDeleteConfirmation(deletedCount: Int): String {
+        val requested = action.deleteCount.coerceAtLeast(1)
+        return when {
+            deletedCount <= 0 ->
+                "Kein eigener Blitzer-Eintrag vorhanden – nichts gelöscht."
+            deletedCount == 1 && requested == 1 ->
+                "Letzter Blitzer-Eintrag gelöscht."
+            deletedCount == 1 ->
+                "Nur ein eigener Eintrag vorhanden – dieser wurde gelöscht."
+            else ->
+                "Die letzten $deletedCount Blitzer-Einträge gelöscht."
+        }
+    }
+
     fun buildGermanConfirmation(effectiveSpeedLimitKmh: Int?, osmUploadEnabled: Boolean = true): String {
         val typeText = when (radarType) {
             RadarType.MOBILE -> "Mobiler Blitzer"
@@ -127,6 +155,23 @@ object GermanRadarCommandParser {
         """vorbei\s*gefahren|gerade\s+vorbei|daran\s+vorbei|dran\s+vorbei|passiert|hinter\s+mir|zurück""",
         RegexOption.IGNORE_CASE
     )
+
+    private val deleteVerbRegex = Regex(
+        """\b(?:lösch\w*|loesch\w*|entfern\w*|delete\w*|vergiss\w*|vergessen|löschen|entferne)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val deleteObjectRegex = Regex(
+        """\b(?:radar\w*|rada\w*|rader|blitzer\w*|eintrag\w*|einträge|eintraege|meldung\w*|markierung\w*)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val deleteTwoRegex = Regex(
+        """\b(?:zwei|zwo|2|beide[n]?)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val deleteLastRegex = Regex(
+        """\b(?:letzte\w*|vorletzte\w*|zuletzt\w*)\b""",
+        RegexOption.IGNORE_CASE
+    )
     private val aheadHintRegex = Regex(
         """voraus|vor\s+mir|vor\s+uns|kommt\s+gleich|gleich\s+kommt""",
         RegexOption.IGNORE_CASE
@@ -157,6 +202,27 @@ object GermanRadarCommandParser {
 
         // Strip leading wake phrase ("hey radar", "hey rada", etc.)
         text = wakePrefixRegex.replace(text, "").trim()
+
+        // Delete commands: "Hey Radar lösche den letzten Radar/Blitzer" or "lösche die letzten beiden Einträge"
+        if (deleteVerbRegex.containsMatchIn(text) &&
+            (deleteObjectRegex.containsMatchIn(text) || deleteLastRegex.containsMatchIn(text) || deleteTwoRegex.containsMatchIn(text))
+        ) {
+            val action = if (deleteTwoRegex.containsMatchIn(text)) {
+                RadarCommandAction.DELETE_LAST_TWO
+            } else {
+                RadarCommandAction.DELETE_LAST
+            }
+            return ParsedRadarCommand(
+                rawTranscript = rawTranscript.trim(),
+                radarType = defaultType,
+                placement = RadarPlacementOffset.Here,
+                speedLimitKmh = null,
+                recognizedKeywords = true,
+                isPlausibleRadarReport = false,
+                action = action
+            )
+        }
+
         val hasRadarObject = radarObjectRegex.containsMatchIn(text)
         val hasExplicitType = explicitTypeRegex.containsMatchIn(text)
         val hasHereDetail = hereDetailRegex.containsMatchIn(text)

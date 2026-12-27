@@ -14,6 +14,10 @@ object LiveRadarReporter {
         "Kein GPS-Signal. Melden geht nur während der Fahrt mit aktiver Positionsbestimmung."
 
     suspend fun report(app: SlowSoleApplication, parsed: ParsedRadarCommand): String {
+        if (parsed.isDeleteCommand) {
+            val deleted = app.radarRepository.deleteMostRecentUserRadars(parsed.action.deleteCount)
+            return parsed.buildDeleteConfirmation(deleted.size)
+        }
         val latest = app.liveBreadcrumbBuffer.latest()
             ?: app.drivingStateHolder.state.value.currentLocation
             ?: return NO_FIX_MESSAGE

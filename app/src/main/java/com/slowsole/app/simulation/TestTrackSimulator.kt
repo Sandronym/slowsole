@@ -221,6 +221,21 @@ class TestTrackSimulator(
     suspend fun reportRadarOnDemoTrack(rawCommand: String, settings: UserSettings): String {
         latestSettings = settings
         val parsed = GermanRadarCommandParser.parse(rawCommand, settings.defaultReportedRadarType)
+        if (parsed.isDeleteCommand) {
+            val deleted = ArrayList<RadarCamera>()
+            repeat(parsed.action.deleteCount) {
+                if (customRadars.isNotEmpty()) {
+                    deleted.add(customRadars.removeAt(customRadars.lastIndex))
+                }
+            }
+            _state.value = _state.value.copy(
+                trackRadars = baseRadars + customRadars,
+                userAddedRadarCount = customRadars.size
+            )
+            val confirmation = parsed.buildDeleteConfirmation(deleted.size)
+            appendLog("Gelöscht: $confirmation")
+            return confirmation
+        }
         val currentSample = sampleAt(_state.value.distanceMeters)
         val fallbackLoc = currentSample.toGeoPoint(_state.value.currentSpeedKmh, System.currentTimeMillis())
 
