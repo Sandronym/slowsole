@@ -1,5 +1,6 @@
 package com.slowsole.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -25,9 +27,11 @@ import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -53,6 +58,7 @@ import com.slowsole.app.domain.model.OsmSyncStatus
 import com.slowsole.app.domain.model.RadarCamera
 import com.slowsole.app.domain.model.RadarSource
 import com.slowsole.app.domain.model.RadarType
+import com.slowsole.app.ui.theme.RegisterRgbScroll
 import com.slowsole.app.ui.theme.RgbPart
 import com.slowsole.app.ui.theme.ThemeField
 import com.slowsole.app.ui.theme.rgbField
@@ -80,6 +86,8 @@ fun RadarListScreen(
 ) {
     val context = LocalContext.current
     val colors = slowSoleColors
+    val listState = rememberLazyListState()
+    RegisterRgbScroll(listState)
     var filter by remember { mutableStateOf(RadarFilter.ALL) }
     var showAddDialog by remember { mutableStateOf(false) }
 
@@ -95,6 +103,7 @@ fun RadarListScreen(
     }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .padding(16.dp),
@@ -114,22 +123,40 @@ fun RadarListScreen(
                     Text(
                         text = "Radare & OSM",
                         style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onBackground,
+                        modifier = Modifier.rgbField(ThemeField.BACKGROUND, RgbPart.TEXT)
                     )
                     Text(
                         text = "${cameras.size} Einträge · ${cachedTiles.size} Kacheln im Cache",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = colors.onBackground.copy(alpha = 0.75f)
                     )
                 }
                 Button(
                     onClick = { showAddDialog = true },
                     modifier = Modifier.rgbField(ThemeField.PRIMARY, RgbPart.BACKGROUND),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.primary,
+                        contentColor = colors.onPrimary
+                    )
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(
+                        Icons.Default.Add,
+                        contentDescription = null,
+                        tint = colors.palette.color(ThemeField.PRIMARY, RgbPart.ICON),
+                        modifier = Modifier
+                            .size(18.dp)
+                            .rgbField(ThemeField.PRIMARY, RgbPart.ICON)
+                    )
                     Spacer(Modifier.width(4.dp))
-                    Text("Melden", maxLines = 1)
+                    Text(
+                        "Melden",
+                        maxLines = 1,
+                        color = colors.onPrimary,
+                        modifier = Modifier.rgbField(ThemeField.PRIMARY, RgbPart.TEXT)
+                    )
                 }
             }
         }
@@ -147,27 +174,62 @@ fun RadarListScreen(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("OSM-Kacheln (15×15 km)", fontWeight = FontWeight.Bold)
+                    Text(
+                        "OSM-Kacheln (15×15 km)",
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface,
+                        modifier = Modifier.rgbField(ThemeField.SURFACE, RgbPart.TEXT)
+                    )
                     Text(
                         text = osmCacheStatus.lastSyncMessage,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = colors.onSurface.copy(alpha = 0.72f)
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = onRefreshOsmNow,
                             enabled = !osmCacheStatus.isFetching,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .rgbField(ThemeField.PRIMARY, RgbPart.BACKGROUND),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.primary,
+                                contentColor = colors.onPrimary
+                            )
                         ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(
+                                Icons.Default.Refresh,
+                                contentDescription = null,
+                                tint = colors.palette.color(ThemeField.PRIMARY, RgbPart.ICON),
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .rgbField(ThemeField.PRIMARY, RgbPart.ICON)
+                            )
                             Spacer(Modifier.width(6.dp))
-                            Text(if (osmCacheStatus.isFetching) "Lädt…" else "Umgebung aus OSM laden", maxLines = 1)
+                            Text(
+                                if (osmCacheStatus.isFetching) "Lädt…" else "Umgebung aus OSM laden",
+                                maxLines = 1,
+                                color = colors.onPrimary,
+                                modifier = Modifier.rgbField(ThemeField.PRIMARY, RgbPart.TEXT)
+                            )
                         }
                         OutlinedButton(
                             onClick = onClearOsmCache,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .rgbField(ThemeField.SECONDARY, RgbPart.BACKGROUND),
+                            border = BorderStroke(1.dp, colors.secondaryBorder),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = colors.secondary.copy(alpha = 0.10f),
+                                contentColor = colors.onSecondary
+                            )
                         ) {
-                            Text("Cache leeren", maxLines = 1)
+                            Text(
+                                "Cache leeren",
+                                maxLines = 1,
+                                color = colors.onSecondary,
+                                modifier = Modifier.rgbField(ThemeField.SECONDARY, RgbPart.TEXT)
+                            )
                         }
                     }
                 }
@@ -181,11 +243,25 @@ fun RadarListScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
+                val chipColors = FilterChipDefaults.filterChipColors(
+                    containerColor = lerp(colors.surface, colors.secondary, 0.12f),
+                    labelColor = colors.onSecondary,
+                    selectedContainerColor = colors.secondary,
+                    selectedLabelColor = colors.onSecondary
+                )
                 RadarFilter.entries.forEach { item ->
                     FilterChip(
                         selected = filter == item,
                         onClick = { filter = item },
-                        label = { Text(item.labelDe) }
+                        modifier = Modifier.rgbField(ThemeField.SECONDARY, RgbPart.BACKGROUND),
+                        colors = chipColors,
+                        label = {
+                            Text(
+                                item.labelDe,
+                                color = if (filter == item) colors.onSecondary else colors.onSecondary.copy(alpha = 0.82f),
+                                modifier = Modifier.rgbField(ThemeField.SECONDARY, RgbPart.TEXT)
+                            )
+                        }
                     )
                 }
             }
@@ -194,9 +270,11 @@ fun RadarListScreen(
         if (filtered.isEmpty()) {
             item {
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .rgbField(ThemeField.SURFACE, RgbPart.BACKGROUND),
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    colors = CardDefaults.cardColors(containerColor = colors.surface)
                 ) {
                     Column(
                         modifier = Modifier.padding(20.dp),
@@ -205,20 +283,24 @@ fun RadarListScreen(
                         Icon(
                             Icons.Default.Radar,
                             contentDescription = null,
-                            modifier = Modifier.size(40.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            modifier = Modifier
+                                .size(40.dp)
+                                .rgbField(ThemeField.SURFACE, RgbPart.ICON),
+                            tint = colors.surfaceIcon
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
                             text = "Keine Einträge in dieser Ansicht",
                             fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center
+                            color = colors.onSurface,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.rgbField(ThemeField.SURFACE, RgbPart.TEXT)
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = "Lade oben deine Umgebung aus OpenStreetMap oder melde einen Blitzer per Sprache („Hey Radar“).",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = colors.onSurface.copy(alpha = 0.75f),
                             textAlign = TextAlign.Center
                         )
                     }
@@ -289,25 +371,27 @@ private fun RadarCameraRow(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = camera.label ?: camera.type.displayNameDe,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface,
+                        modifier = Modifier.rgbField(ThemeField.SURFACE, RgbPart.TEXT)
                     )
                     Text(
                         text = "${camera.type.displayNameDe} · ${camera.source.displayNameDe}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = colors.onSurface.copy(alpha = 0.72f)
                     )
                     if (remainingText != null) {
                         Text(
                             text = remainingText,
                             style = MaterialTheme.typography.bodySmall,
-                            color = colors.warning
+                            color = colors.warningText
                         )
                     }
                     if (camera.source == RadarSource.USER_FIXED_OSM) {
                         Text(
                             text = camera.osmSyncMessage ?: camera.osmSyncStatus.displayNameDe,
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (camera.osmSyncStatus == OsmSyncStatus.SYNCED) colors.ok else colors.info
+                            color = if (camera.osmSyncStatus == OsmSyncStatus.SYNCED) colors.okText else colors.infoText
                         )
                     }
                 }
@@ -321,19 +405,47 @@ private fun RadarCameraRow(
                 if (canRetryOsm) {
                     TextButton(
                         onClick = onRetryOsm,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        modifier = Modifier.rgbField(ThemeField.INFO, RgbPart.BACKGROUND),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        colors = ButtonDefaults.textButtonColors(contentColor = colors.infoText)
                     ) {
-                        Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(
+                            Icons.Default.CloudUpload,
+                            contentDescription = null,
+                            tint = colors.infoIcon,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .rgbField(ThemeField.INFO, RgbPart.ICON)
+                        )
                         Spacer(Modifier.width(6.dp))
-                        Text("Erneut senden", maxLines = 1)
+                        Text(
+                            "Erneut senden",
+                            maxLines = 1,
+                            color = colors.infoText,
+                            modifier = Modifier.rgbField(ThemeField.INFO, RgbPart.TEXT)
+                        )
                     }
                 }
-                IconButton(onClick = onOpenOnOsm) {
-                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Auf OpenStreetMap öffnen")
+                IconButton(
+                    onClick = onOpenOnOsm,
+                    modifier = Modifier.rgbField(ThemeField.INFO, RgbPart.ICON)
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = "Auf OpenStreetMap öffnen",
+                        tint = colors.infoIcon
+                    )
                 }
                 if (camera.source != RadarSource.OSM) {
-                    IconButton(onClick = onDelete) {
-                        Icon(Icons.Default.Delete, contentDescription = "Löschen")
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.rgbField(ThemeField.ALERT, RgbPart.ICON)
+                    ) {
+                        Icon(
+                            Icons.Default.Delete,
+                            contentDescription = "Löschen",
+                            tint = colors.alertIcon
+                        )
                     }
                 }
             }

@@ -67,8 +67,8 @@ fun SlowSoleTheme(
             surfaceContainerLowest = colors.background,
             surfaceContainerLow = colors.surface,
             surfaceContainer = colors.surface,
-            surfaceContainerHigh = colors.neutral,
-            surfaceContainerHighest = colors.neutral
+            surfaceContainerHigh = colors.surface,
+            surfaceContainerHighest = colors.surface
         )
     }
 

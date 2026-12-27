@@ -53,6 +53,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -66,6 +67,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +80,7 @@ import com.slowsole.app.data.settings.ThemeMode
 import com.slowsole.app.data.settings.UserSettings
 import com.slowsole.app.domain.model.CarBluetoothDevice
 import com.slowsole.app.domain.model.RadarType
+import com.slowsole.app.ui.theme.RegisterRgbScroll
 import com.slowsole.app.ui.theme.RgbPart
 import com.slowsole.app.ui.theme.ThemeField
 import com.slowsole.app.ui.theme.rgbAction
@@ -130,6 +133,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val colors = slowSoleColors
     val scroll = rememberScrollState()
+    RegisterRgbScroll(scroll)
     var activeDialog by remember { mutableStateOf<SettingsDialog?>(null) }
     var infoDialog by remember { mutableStateOf<InfoContent?>(null) }
     var activeSoundStageTab by remember { mutableIntStateOf(1) }
@@ -191,153 +195,130 @@ fun SettingsScreen(
             }
         )
 
-        Row(
+        SettingsTile(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            SettingsTile(
-                modifier = Modifier.weight(1f),
-                icon = Icons.Default.Palette,
-                title = "Darstellung",
-                subtitle = "$themeLabel · Demo-Tab ${if (settings.showDemoTab) "an" else "aus"}",
-                field = ThemeField.PRIMARY,
-                onClick = { activeDialog = SettingsDialog.DESIGN },
-                info = InfoContent(
-                    "Darstellung",
-                    "Dunkles oder helles Design wählen, Systemdesign automatisch übernehmen, den Demo-Tab ein- oder ausblenden und RGB-Farben zurücksetzen."
-                ),
-                onInfo = { infoDialog = it }
-            )
-            SettingsTile(
-                modifier = Modifier.weight(1f),
-                icon = Icons.Default.Bluetooth,
-                title = "Auto & Bluetooth",
-                subtitle = "Autostart ${if (settings.autoStartOnBluetoothEnabled) "an" else "aus"} · ${settings.savedCarDevices.size} Auto(s)",
-                subtitleColor = if (settings.autoStartOnBluetoothEnabled) colors.ok else colors.onNeutral,
-                field = ThemeField.SURFACE,
-                onClick = { activeDialog = SettingsDialog.AUTO },
-                info = InfoContent(
-                    "Auto-Start per Bluetooth",
-                    "SlowSole startet automatisch, sobald ein ausgewähltes Auto-Bluetooth-Gerät verbindet, und stoppt zuverlässig beim Trennen. " +
-                        "Die Geräte werden über Name und gespeicherte Bluetooth-Adresse abgeglichen."
-                ),
-                onInfo = { infoDialog = it }
-            )
-        }
-
-        Row(
+            icon = Icons.Default.Palette,
+            title = "Darstellung",
+            subtitle = "$themeLabel · Demo-Tab ${if (settings.showDemoTab) "an" else "aus"}",
+            field = ThemeField.PRIMARY,
+            onClick = { activeDialog = SettingsDialog.DESIGN },
+            info = InfoContent(
+                "Darstellung",
+                "Dunkles oder helles Design wählen, Systemdesign automatisch übernehmen, den Demo-Tab ein- oder ausblenden und RGB-Farben zurücksetzen."
+            ),
+            onInfo = { infoDialog = it }
+        )
+        SettingsTile(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            SettingsTile(
-                modifier = Modifier.weight(1f),
-                icon = Icons.Default.Speed,
-                title = "Warnungen",
-                subtitle = "${settings.generalThresholdPercent.roundToInt()} % · ${settings.radarThresholdPercent.roundToInt()} % Radar",
-                field = ThemeField.WARNING,
-                onClick = { activeDialog = SettingsDialog.WARNINGS },
-                info = InfoContent(
-                    "Warn-Schwellwerte & Kanäle",
-                    "Stufe 1 warnt ab einer allgemeinen Überschreitung des Tempolimits (Standard > 10 %). " +
-                        "Stufe 2 warnt vor Radaren im eingestellten Abstand, sobald die Überschreitung über dem Radar-Schwellwert liegt (Standard > 5 %), " +
-                        "und bleibt bei ≤ 5 % ruhig. Zusätzlich lassen sich blinkendes Overlay, Vibration und Ton/Sprachansage einzeln schalten."
-                ),
-                onInfo = { infoDialog = it }
-            )
-            SettingsTile(
-                modifier = Modifier.weight(1f),
-                icon = Icons.AutoMirrored.Filled.VolumeUp,
-                title = "Töne & Audio",
-                subtitle = audioSummary(settings),
-                field = ThemeField.SECONDARY,
-                onClick = { activeDialog = SettingsDialog.AUDIO },
-                info = InfoContent(
-                    "Warntöne & Audio-Ausgang",
-                    buildString {
-                        append("Audio-Ausgang: Autoradio (Bluetooth-Medienkanal) oder direkt der Handy-Lautsprecher, auch bei verbundenem Bluetooth.\n\n")
-                        append("12 Warntöne & deutsche Sprachansagen, getrennt für Stufe 1 und Stufe 2 wählbar:\n")
-                        AlertSoundCatalog.options.forEach { option ->
-                            append("• ${option.titleDe} (${option.urgency.shortLabelDe()}): ${option.descriptionDe}\n")
-                        }
+            icon = Icons.Default.Bluetooth,
+            title = "Auto & Bluetooth",
+            subtitle = "Autostart ${if (settings.autoStartOnBluetoothEnabled) "an" else "aus"} · ${settings.savedCarDevices.size} Auto(s)",
+            subtitlePartColor = if (settings.autoStartOnBluetoothEnabled) colors.okText else null,
+            field = ThemeField.SECONDARY,
+            onClick = { activeDialog = SettingsDialog.AUTO },
+            info = InfoContent(
+                "Auto-Start per Bluetooth",
+                "SlowSole startet automatisch, sobald ein ausgewähltes Auto-Bluetooth-Gerät verbindet, und stoppt zuverlässig beim Trennen. " +
+                    "Die Geräte werden über Name und gespeicherte Bluetooth-Adresse abgeglichen."
+            ),
+            onInfo = { infoDialog = it }
+        )
+        SettingsTile(
+            modifier = Modifier.fillMaxWidth(),
+            icon = Icons.Default.Speed,
+            title = "Warnungen",
+            subtitle = "${settings.generalThresholdPercent.roundToInt()} % · ${settings.radarThresholdPercent.roundToInt()} % Radar",
+            field = ThemeField.WARNING,
+            onClick = { activeDialog = SettingsDialog.WARNINGS },
+            info = InfoContent(
+                "Warn-Schwellwerte & Kanäle",
+                "Stufe 1 warnt ab einer allgemeinen Überschreitung des Tempolimits (Standard > 10 %). " +
+                    "Stufe 2 warnt vor Radaren im eingestellten Abstand, sobald die Überschreitung über dem Radar-Schwellwert liegt (Standard > 5 %), " +
+                    "und bleibt bei ≤ 5 % ruhig. Zusätzlich lassen sich blinkendes Overlay, Vibration und Ton/Sprachansage einzeln schalten."
+            ),
+            onInfo = { infoDialog = it }
+        )
+        SettingsTile(
+            modifier = Modifier.fillMaxWidth(),
+            icon = Icons.AutoMirrored.Filled.VolumeUp,
+            title = "Töne & Audio",
+            subtitle = audioSummary(settings),
+            field = ThemeField.SECONDARY,
+            onClick = { activeDialog = SettingsDialog.AUDIO },
+            info = InfoContent(
+                "Warntöne & Audio-Ausgang",
+                buildString {
+                    append("Audio-Ausgang: Autoradio (Bluetooth-Medienkanal) oder direkt der Handy-Lautsprecher, auch bei verbundenem Bluetooth.\n\n")
+                    append("12 Warntöne & deutsche Sprachansagen, getrennt für Stufe 1 und Stufe 2 wählbar:\n")
+                    AlertSoundCatalog.options.forEach { option ->
+                        append("• ${option.titleDe} (${option.urgency.shortLabelDe()}): ${option.descriptionDe}\n")
                     }
-                ),
-                onInfo = { infoDialog = it }
-            )
-        }
-
-        Row(
+                }
+            ),
+            onInfo = { infoDialog = it }
+        )
+        SettingsTile(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            SettingsTile(
-                modifier = Modifier.weight(1f),
-                icon = Icons.Default.Mic,
-                title = "Spracheingabe",
-                subtitle = if (settings.voiceStandbyEnabled) "„Hey Radar“ an" else "„Hey Radar“ aus",
-                field = ThemeField.SURFACE,
-                onClick = { activeDialog = SettingsDialog.VOICE },
-                info = InfoContent(
-                    "Spracheingabe „Hey Radar …“",
-                    "Der sparsame Offline-Standby läuft nur während der Fahrt und lauscht lokal mit Vosk auf „Hey Radar“. " +
-                        "Erst danach wird der Satz aufgenommen, z. B. „Hey Radar, mobiler Blitzer vor 100 Metern, ich bin daran vorbeigefahren, für 100 km/h“. " +
-                        "Ohne Spracheingabe gilt der gewählte Standard-Typ. Das deutsche Offline-Modell ist ca. 46 MB groß."
-                ),
-                onInfo = { infoDialog = it }
-            )
-            SettingsTile(
-                modifier = Modifier.weight(1f),
-                icon = Icons.Default.AutoAwesome,
-                title = "Gemini-Automatik",
-                subtitle = if (permissions.geminiAccessibilityEnabled) "Aktiv" else "Nicht aktiv",
-                subtitleColor = if (permissions.geminiAccessibilityEnabled) colors.ok else colors.warning,
-                field = ThemeField.SECONDARY,
-                onClick = { activeDialog = SettingsDialog.GEMINI },
-                info = InfoContent(
-                    "Gemini-Automatik",
-                    "Optionale Bedienungshilfe: SlowSole erkennt im Gemini-Fenster Sätze wie „Neuer Radar in 100 m für 100 km/h“ " +
-                        "oder „Neuer Blitzer vor 100 m für 100 km/h“ und meldet sie während einer laufenden Fahrt automatisch mit GPS-Position. " +
-                        "Es werden keine anderen Texte gespeichert oder gesendet. Bei APK-Installation ggf. zuerst in App-Info → ⋮ → „Eingeschränkte Einstellungen zulassen“ erlauben."
-                ),
-                onInfo = { infoDialog = it }
-            )
-        }
-
-        Row(
+            icon = Icons.Default.Mic,
+            title = "Spracheingabe",
+            subtitle = if (settings.voiceStandbyEnabled) "„Hey Radar“ an" else "„Hey Radar“ aus",
+            field = ThemeField.NEUTRAL,
+            onClick = { activeDialog = SettingsDialog.VOICE },
+            info = InfoContent(
+                "Spracheingabe „Hey Radar …“",
+                "Der sparsame Offline-Standby läuft nur während der Fahrt und lauscht lokal mit Vosk auf „Hey Radar“. " +
+                    "Erst danach wird der Satz aufgenommen, z. B. „Hey Radar, mobiler Blitzer vor 100 Metern, ich bin daran vorbeigefahren, für 100 km/h“. " +
+                    "Ohne Spracheingabe gilt der gewählte Standard-Typ. Das deutsche Offline-Modell ist ca. 46 MB groß."
+            ),
+            onInfo = { infoDialog = it }
+        )
+        SettingsTile(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            SettingsTile(
-                modifier = Modifier.weight(1f),
-                icon = Icons.Default.Lock,
-                title = "Berechtigungen",
-                subtitle = if (missingPermissions == 0) "Alle erteilt" else "$missingPermissions von 6 offen",
-                subtitleColor = if (missingPermissions == 0) colors.ok else colors.warning,
-                field = ThemeField.SURFACE,
-                onClick = { activeDialog = SettingsDialog.PERMISSIONS },
-                info = InfoContent(
-                    "Berechtigungen",
-                    "Benötigt werden: Genauer Standort und Standort „Immer zulassen“ für die Fahrt und den Autostart, " +
-                        "Bluetooth-Zugriff für die Geräteerkennung, „Über anderen Apps einblenden“ für das Warnschild, " +
-                        "Benachrichtigungen für die Statusanzeige und Mikrofon für „Hey Radar“."
-                ),
-                onInfo = { infoDialog = it }
-            )
-            SettingsTile(
-                modifier = Modifier.weight(1f),
-                icon = Icons.Default.BatteryChargingFull,
-                title = "Akku & Standby",
-                subtitle = if (permissions.batteryOptimizationIgnored) "Nicht eingeschränkt" else "Optimiert – prüfen",
-                subtitleColor = if (permissions.batteryOptimizationIgnored) colors.ok else colors.warning,
-                field = ThemeField.SURFACE,
-                onClick = { activeDialog = SettingsDialog.BATTERY },
-                info = InfoContent(
-                    "Akku & „Tiefer Standby“",
-                    "One UI versetzt ungenutzte Apps in den „Tiefen Standby“ und blockiert dann den Bluetooth-Autostart. " +
-                        "SlowSole sollte von der Akku-Optimierung ausgenommen sein. Auf dem S24: Einstellungen → Akku → Hintergrundnutzungslimits → Nie in den Ruhezustand versetzte Apps."
-                ),
-                onInfo = { infoDialog = it }
-            )
-        }
+            icon = Icons.Default.AutoAwesome,
+            title = "Gemini-Automatik",
+            subtitle = if (permissions.geminiAccessibilityEnabled) "Aktiv" else "Nicht aktiv",
+            subtitlePartColor = if (permissions.geminiAccessibilityEnabled) colors.okText else colors.warningText,
+            field = ThemeField.SECONDARY,
+            onClick = { activeDialog = SettingsDialog.GEMINI },
+            info = InfoContent(
+                "Gemini-Automatik",
+                "Optionale Bedienungshilfe: SlowSole erkennt im Gemini-Fenster Sätze wie „Neuer Radar in 100 m für 100 km/h“ " +
+                    "oder „Neuer Blitzer vor 100 m für 100 km/h“ und meldet sie während einer laufenden Fahrt automatisch mit GPS-Position. " +
+                    "Es werden keine anderen Texte gespeichert oder gesendet. Bei APK-Installation ggf. zuerst in App-Info → ⋮ → „Eingeschränkte Einstellungen zulassen“ erlauben."
+            ),
+            onInfo = { infoDialog = it }
+        )
+        SettingsTile(
+            modifier = Modifier.fillMaxWidth(),
+            icon = Icons.Default.Lock,
+            title = "Berechtigungen",
+            subtitle = if (missingPermissions == 0) "Alle erteilt" else "$missingPermissions von 6 offen",
+            subtitlePartColor = if (missingPermissions == 0) colors.okText else colors.warningText,
+            field = ThemeField.NEUTRAL,
+            onClick = { activeDialog = SettingsDialog.PERMISSIONS },
+            info = InfoContent(
+                "Berechtigungen",
+                "Benötigt werden: Genauer Standort und Standort „Immer zulassen“ für die Fahrt und den Autostart, " +
+                    "Bluetooth-Zugriff für die Geräteerkennung, „Über anderen Apps einblenden“ für das Warnschild, " +
+                    "Benachrichtigungen für die Statusanzeige und Mikrofon für „Hey Radar“."
+            ),
+            onInfo = { infoDialog = it }
+        )
+        SettingsTile(
+            modifier = Modifier.fillMaxWidth(),
+            icon = Icons.Default.BatteryChargingFull,
+            title = "Akku & Standby",
+            subtitle = if (permissions.batteryOptimizationIgnored) "Nicht eingeschränkt" else "Optimiert – prüfen",
+            subtitlePartColor = if (permissions.batteryOptimizationIgnored) colors.okText else colors.warningText,
+            field = ThemeField.SURFACE,
+            onClick = { activeDialog = SettingsDialog.BATTERY },
+            info = InfoContent(
+                "Akku & „Tiefer Standby“",
+                "One UI versetzt ungenutzte Apps in den „Tiefen Standby“ und blockiert dann den Bluetooth-Autostart. " +
+                    "SlowSole sollte von der Akku-Optimierung ausgenommen sein. Auf dem S24: Einstellungen → Akku → Hintergrundnutzungslimits → Nie in den Ruhezustand versetzte Apps."
+            ),
+            onInfo = { infoDialog = it }
+        )
 
         SettingsTile(
             modifier = Modifier.fillMaxWidth(),
@@ -504,7 +485,7 @@ fun SettingsScreen(
                 Text(
                     text = "Für die Anzeige gekoppelter Autos wird Bluetooth-Zugriff benötigt.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.warning
+                    color = colors.warningText
                 )
             }
             OutlinedButton(
@@ -765,7 +746,7 @@ fun SettingsScreen(
                         Text(
                             text = "Installiert & einsatzbereit",
                             style = MaterialTheme.typography.bodySmall,
-                            color = colors.ok,
+                            color = colors.okText,
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedButton(
@@ -783,7 +764,7 @@ fun SettingsScreen(
                     Text(
                         text = "Fehler: ${voskModelState.message}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = colors.alert
+                        color = colors.alertText
                     )
                     Button(onClick = onDownloadVoskModel, modifier = Modifier.fillMaxWidth()) {
                         Text("Erneut herunterladen")
@@ -809,7 +790,7 @@ fun SettingsScreen(
                     "Inaktiv. Aktiviere SlowSole unter Android-Einstellungen → Bedienungshilfen (bzw. „Bildschirmleser“)."
                 },
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (permissions.geminiAccessibilityEnabled) colors.ok else MaterialTheme.colorScheme.onSurface
+                color = if (permissions.geminiAccessibilityEnabled) colors.okText else MaterialTheme.colorScheme.onSurface
             )
             Button(
                 onClick = { PermissionAndSystemHelper.openAccessibilitySettings(context) },
@@ -933,7 +914,7 @@ fun SettingsScreen(
                     "SlowSole ist noch optimiert – der Bluetooth-Autostart kann blockiert werden."
                 },
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (permissions.batteryOptimizationIgnored) colors.ok else MaterialTheme.colorScheme.onSurface
+                color = if (permissions.batteryOptimizationIgnored) colors.okText else MaterialTheme.colorScheme.onSurface
             )
             Button(
                 onClick = { PermissionAndSystemHelper.openBatteryOptimizationSettings(context) },
@@ -1028,15 +1009,21 @@ private fun RgbModeCard(
     onInfo: () -> Unit
 ) {
     val colors = slowSoleColors
+    val primaryBg = colors.palette.color(ThemeField.PRIMARY, RgbPart.BACKGROUND)
+    val primaryBorder = colors.palette.color(ThemeField.PRIMARY, RgbPart.BORDER)
+    val primaryText = colors.palette.color(ThemeField.PRIMARY, RgbPart.TEXT)
+    val primaryIcon = colors.palette.color(ThemeField.PRIMARY, RgbPart.ICON)
+    val okBg = colors.palette.color(ThemeField.OK, RgbPart.BACKGROUND)
+    val okText = colors.palette.color(ThemeField.OK, RgbPart.TEXT)
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .rgbField(ThemeField.PRIMARY, RgbPart.BACKGROUND),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (active) colors.primary.copy(alpha = 0.18f) else colors.surface
+            containerColor = lerp(colors.surface, primaryBg, if (active) 0.20f else 0.08f)
         ),
-        border = BorderStroke(1.5.dp, colors.primaryBorder)
+        border = BorderStroke(1.5.dp, primaryBorder)
     ) {
         Column(
             modifier = Modifier
@@ -1051,16 +1038,23 @@ private fun RgbModeCard(
                 Icon(
                     imageVector = Icons.Default.Palette,
                     contentDescription = null,
-                    tint = colors.primary,
-                    modifier = Modifier.size(24.dp)
+                    tint = primaryIcon,
+                    modifier = Modifier
+                        .size(24.dp)
+                        .rgbField(ThemeField.PRIMARY, RgbPart.ICON)
                 )
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("RGB-Modus", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "RGB-Modus",
+                        fontWeight = FontWeight.Bold,
+                        color = primaryText,
+                        modifier = Modifier.rgbField(ThemeField.PRIMARY, RgbPart.TEXT)
+                    )
                     Text(
                         text = if (active) "Aktiv – Oberflächen sind inaktiv" else "Farben frei anpassen",
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (active) colors.ok else colors.onNeutral
+                        color = if (active) okText else primaryText.copy(alpha = 0.78f)
                     )
                 }
                 InfoIcon(onClick = onInfo)
@@ -1069,7 +1063,7 @@ private fun RgbModeCard(
                 Text(
                     text = "Tippe auf Flächen, Texte, Rahmen oder Icons. Tabs wechselst du durch Wischen.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurface
+                    color = primaryText
                 )
                 Button(
                     onClick = onExit,
@@ -1078,8 +1072,8 @@ private fun RgbModeCard(
                         .rgbAction(onClick = onExit),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                        containerColor = colors.ok,
-                        contentColor = colors.okText
+                        containerColor = okBg,
+                        contentColor = okText
                     )
                 ) {
                     Text("RGB beenden & Einstellungen speichern", maxLines = 1, fontWeight = FontWeight.Bold)
@@ -1087,8 +1081,14 @@ private fun RgbModeCard(
             } else {
                 Button(
                     onClick = onStart,
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .rgbField(ThemeField.PRIMARY, RgbPart.BACKGROUND),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = primaryBg,
+                        contentColor = primaryText
+                    )
                 ) {
                     Text("RGB-Modus starten", maxLines = 1)
                 }
@@ -1107,44 +1107,53 @@ private fun SettingsTile(
     onClick: () -> Unit,
     info: InfoContent,
     onInfo: (InfoContent) -> Unit,
-    subtitleColor: Color? = null
+    subtitlePartColor: Color? = null
 ) {
     val colors = slowSoleColors
+    val fieldBg = colors.palette.color(field, RgbPart.BACKGROUND)
+    val fieldBorder = colors.palette.color(field, RgbPart.BORDER)
+    val fieldText = colors.palette.color(field, RgbPart.TEXT)
+    val fieldIcon = colors.palette.color(field, RgbPart.ICON)
     Card(
         modifier = modifier
             .rgbField(field, RgbPart.BACKGROUND)
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.surface),
-        border = BorderStroke(1.dp, colors.surfaceBorder.copy(alpha = 0.65f))
+        colors = CardDefaults.cardColors(containerColor = lerp(colors.surface, fieldBg, 0.10f)),
+        border = BorderStroke(1.dp, fieldBorder.copy(alpha = 0.7f))
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = 12.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = colors.palette.color(field, RgbPart.ICON),
-                modifier = Modifier.size(22.dp)
+                tint = fieldIcon,
+                modifier = Modifier
+                    .size(22.dp)
+                    .rgbField(field, RgbPart.ICON)
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
+                    color = fieldText,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.rgbField(field, RgbPart.TEXT)
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = subtitleColor ?: colors.onNeutral,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    color = subtitlePartColor ?: fieldText.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.rgbField(field, RgbPart.TEXT)
                 )
             }
             InfoIcon(onClick = { onInfo(info) })
@@ -1154,14 +1163,17 @@ private fun SettingsTile(
 
 @Composable
 private fun InfoIcon(onClick: () -> Unit) {
+    val iconColor = slowSoleColors.palette.color(ThemeField.NEUTRAL, RgbPart.ICON)
     IconButton(
         onClick = onClick,
-        modifier = Modifier.size(30.dp)
+        modifier = Modifier
+            .size(30.dp)
+            .rgbField(ThemeField.NEUTRAL, RgbPart.ICON)
     ) {
         Icon(
             imageVector = Icons.Default.Info,
             contentDescription = "Details",
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = iconColor,
             modifier = Modifier.size(18.dp)
         )
     }
@@ -1215,6 +1227,7 @@ private fun CompactSliderSetting(
     range: ClosedFloatingPointRange<Float>,
     onChange: (Float) -> Unit
 ) {
+    val colors = slowSoleColors
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1226,7 +1239,14 @@ private fun CompactSliderSetting(
     Slider(
         value = value.coerceIn(range.start, range.endInclusive),
         onValueChange = onChange,
-        valueRange = range
+        valueRange = range,
+        colors = SliderDefaults.colors(
+            thumbColor = colors.primary,
+            activeTrackColor = colors.primary,
+            inactiveTrackColor = colors.onSurface.copy(alpha = 0.28f),
+            activeTickColor = Color.Transparent,
+            inactiveTickColor = Color.Transparent
+        )
     )
 }
 
@@ -1272,7 +1292,7 @@ private fun CarsDialog(
             Text(
                 text = "Für die Anzeige gekoppelter Autos wird Bluetooth-Zugriff benötigt.",
                 style = MaterialTheme.typography.bodySmall,
-                color = colors.warning
+                color = colors.warningText
             )
             Button(onClick = onRequestBluetooth, modifier = Modifier.fillMaxWidth()) {
                 Text("Bluetooth-Zugriff erlauben", maxLines = 1)
@@ -1281,7 +1301,7 @@ private fun CarsDialog(
             Text(
                 text = "Keine gekoppelten Bluetooth-Geräte gefunden. Kopple dein Auto zuerst in den Android-Bluetooth-Einstellungen.",
                 style = MaterialTheme.typography.bodySmall,
-                color = colors.warning
+                color = colors.warningText
             )
             OutlinedButton(
                 onClick = { PermissionAndSystemHelper.openBluetoothSettings(context) },
@@ -1307,13 +1327,13 @@ private fun CarsDialog(
                     Text(
                         text = device.name,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                        color = if (isSelected) colors.ok else MaterialTheme.colorScheme.onSurface,
+                        color = if (isSelected) colors.okText else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
                     if (isSelected) {
-                        Text("OK", style = MaterialTheme.typography.labelMedium, color = colors.ok)
+                        Text("OK", style = MaterialTheme.typography.labelMedium, color = colors.okText)
                     }
                 }
             }
@@ -1393,7 +1413,7 @@ private fun PermissionStepRow(
         Icon(
             imageVector = if (granted) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
             contentDescription = null,
-            tint = if (granted) colors.ok else colors.warning,
+            tint = if (granted) colors.okIcon else colors.warningIcon,
             modifier = Modifier.size(20.dp)
         )
         Spacer(Modifier.width(8.dp))
@@ -1418,7 +1438,7 @@ private fun PermissionStepRow(
             Text(
                 text = "OK",
                 style = MaterialTheme.typography.labelMedium,
-                color = colors.ok,
+                color = colors.okText,
                 fontWeight = FontWeight.Bold
             )
         }

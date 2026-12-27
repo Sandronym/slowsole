@@ -105,48 +105,81 @@ enum class ButtonPreset(val displayNameDe: String) {
 @Immutable
 data class ThemePaletteConfig(
     val fields: Map<ThemeField, HuePalette>,
-    val sign: SignPalette = SignPalette.Default
+    val sign: SignPalette = SignPalette.Default,
+    /** Fields linked to a shared button group (Primär/Sekundär/Neutral/Inaktiv). */
+    val assignments: Map<ThemeField, ButtonPreset> = emptyMap()
 ) {
-    fun palette(field: ThemeField): HuePalette =
-        fields[field] ?: field.defaultPalette(dark = true)
+    /** Fixed groups are always owned by their canonical button field. */
+    fun canonicalGroup(field: ThemeField): ButtonPreset? = when (field) {
+        ThemeField.PRIMARY -> ButtonPreset.PRIMARY
+        ThemeField.SECONDARY -> ButtonPreset.SECONDARY
+        ThemeField.NEUTRAL -> ButtonPreset.NEUTRAL
+        ThemeField.INACTIVE -> ButtonPreset.INACTIVE
+        else -> null
+    }
+
+    fun presetFor(field: ThemeField): ButtonPreset {
+        if (field == ThemeField.SIGN) return ButtonPreset.CUSTOM
+        canonicalGroup(field)?.let { return it }
+        val assigned = assignments[field] ?: ButtonPreset.CUSTOM
+        return if (assigned == ButtonPreset.CUSTOM) ButtonPreset.CUSTOM else assigned
+    }
+
+    private fun storageField(field: ThemeField): ThemeField =
+        when (presetFor(field)) {
+            ButtonPreset.PRIMARY -> ThemeField.PRIMARY
+            ButtonPreset.SECONDARY -> ThemeField.SECONDARY
+            ButtonPreset.NEUTRAL -> ThemeField.NEUTRAL
+            ButtonPreset.INACTIVE -> ThemeField.INACTIVE
+            ButtonPreset.CUSTOM -> field
+        }
+
+    fun palette(field: ThemeField): HuePalette {
+        val storage = storageField(field)
+        return fields[storage] ?: storage.defaultPalette(dark = true)
+    }
 
     fun color(field: ThemeField, part: RgbPart): Color = palette(field).color(part)
 
+    /** Edits the shared palette when the field belongs to a button group, otherwise its own palette. */
     fun updateField(field: ThemeField, transform: (HuePalette) -> HuePalette): ThemePaletteConfig {
         if (field == ThemeField.SIGN) return this
-        val current = palette(field)
-        return copy(fields = fields + (field to transform(current)))
+        val target = storageField(field)
+        val current = fields[target] ?: target.defaultPalette(dark = true)
+        return copy(fields = fields + (target to transform(current)))
     }
 
-    /** Copies one of the named button-group presets, or restores the field's independent custom default. */
+    /**
+     * Links a field to a shared button group (Primär/Sekundär/Neutral/Inaktiv) or detaches it as an
+     * independent Custom field while keeping its current colours.
+     */
     fun applyPreset(target: ThemeField, preset: ButtonPreset, dark: Boolean): ThemePaletteConfig {
         if (target == ThemeField.SIGN) return this
-        val source = when (preset) {
-            ButtonPreset.PRIMARY -> fields[ThemeField.PRIMARY] ?: ThemeField.PRIMARY.defaultPalette(dark)
-            ButtonPreset.SECONDARY -> fields[ThemeField.SECONDARY] ?: ThemeField.SECONDARY.defaultPalette(dark)
-            ButtonPreset.NEUTRAL -> fields[ThemeField.NEUTRAL] ?: ThemeField.NEUTRAL.defaultPalette(dark)
-            ButtonPreset.INACTIVE -> fields[ThemeField.INACTIVE] ?: ThemeField.INACTIVE.defaultPalette(dark)
-            ButtonPreset.CUSTOM -> target.defaultPalette(dark)
+        // Canonical group fields stay in their group; editing them always updates all members.
+        if (canonicalGroup(target) != null) return this
+        if (preset == ButtonPreset.CUSTOM) {
+            val current = palette(target)
+            return copy(
+                fields = fields + (target to current),
+                assignments = assignments + (target to ButtonPreset.CUSTOM)
+            )
         }
-        return copy(fields = fields + (target to source))
+        return copy(assignments = assignments + (target to preset))
     }
 
-    fun detectPreset(field: ThemeField, dark: Boolean): ButtonPreset {
-        if (field == ThemeField.SIGN) return ButtonPreset.CUSTOM
-        val current = palette(field)
-        return when (current) {
-            fields[ThemeField.PRIMARY] ?: ThemeField.PRIMARY.defaultPalette(dark) -> ButtonPreset.PRIMARY
-            fields[ThemeField.SECONDARY] ?: ThemeField.SECONDARY.defaultPalette(dark) -> ButtonPreset.SECONDARY
-            fields[ThemeField.NEUTRAL] ?: ThemeField.NEUTRAL.defaultPalette(dark) -> ButtonPreset.NEUTRAL
-            fields[ThemeField.INACTIVE] ?: ThemeField.INACTIVE.defaultPalette(dark) -> ButtonPreset.INACTIVE
-            else -> ButtonPreset.CUSTOM
-        }
-    }
+    fun detectPreset(field: ThemeField, @Suppress("UNUSED_PARAMETER") dark: Boolean): ButtonPreset =
+        presetFor(field)
 
     fun toJson(): String {
         val fieldsJson = JSONObject()
         fields.forEach { (field, palette) ->
             fieldsJson.put(field.name, palette.toJson())
+        }
+        val assignmentsJson = JSONObject()
+        assignments.forEach { (field, preset) ->
+            if (canonicalGroup(field) == null && preset != ButtonPreset.CUSTOM) {
+                assignmentsJson.put(field.name, preset.name)
+            }
         }
         val signJson = JSONObject().apply {
             put("background", sign.background.toJson())
@@ -154,8 +187,9 @@ data class ThemePaletteConfig(
             put("text", sign.text.toJson())
         }
         return JSONObject().apply {
-            put("version", 1)
+            put("version", 2)
             put("fields", fieldsJson)
+            put("assignments", assignmentsJson)
             put("sign", signJson)
         }.toString()
     }
@@ -180,6 +214,19 @@ data class ThemePaletteConfig(
                         fieldsJson.optJSONObject(field.name)?.let { parseHuePalette(it) }
                             ?: field.defaultPalette(dark)
                     }
+                val assignments = mutableMapOf<ThemeField, ButtonPreset>()
+                root.optJSONObject("assignments")?.let { obj ->
+                    obj.keys().forEach { name ->
+                        val field = ThemeField.entries.firstOrNull { it.name == name } ?: return@forEach
+                        val preset = ButtonPreset.entries.firstOrNull { it.name == obj.optString(name) } ?: return@forEach
+                        if (field != ThemeField.SIGN && field != ThemeField.PRIMARY &&
+                            field != ThemeField.SECONDARY && field != ThemeField.NEUTRAL &&
+                            field != ThemeField.INACTIVE && preset != ButtonPreset.CUSTOM
+                        ) {
+                            assignments[field] = preset
+                        }
+                    }
+                }
                 val signJson = root.optJSONObject("sign")
                 val sign = if (signJson != null) {
                     SignPalette(
@@ -193,7 +240,7 @@ data class ThemePaletteConfig(
                 } else {
                     SignPalette.Default
                 }
-                ThemePaletteConfig(fields = decoded, sign = sign)
+                ThemePaletteConfig(fields = decoded, sign = sign, assignments = assignments)
             }.getOrDefault(fallback)
         }
 
@@ -333,20 +380,32 @@ data class SlowSoleColors(
     val primaryBorder: Color,
     val secondary: Color,
     val onSecondary: Color,
+    val secondaryBorder: Color,
+    val secondaryIcon: Color,
     val neutral: Color,
     val onNeutral: Color,
     val neutralBorder: Color,
+    val neutralIcon: Color,
     val inactive: Color,
     val onInactive: Color,
     val inactiveBorder: Color,
+    val inactiveIcon: Color,
     val ok: Color,
     val okText: Color,
+    val okBorder: Color,
+    val okIcon: Color,
     val warning: Color,
     val warningText: Color,
+    val warningBorder: Color,
+    val warningIcon: Color,
     val alert: Color,
     val alertText: Color,
+    val alertBorder: Color,
+    val alertIcon: Color,
     val info: Color,
     val infoText: Color,
+    val infoBorder: Color,
+    val infoIcon: Color,
     val signBackground: Color,
     val signBorder: Color,
     val signText: Color
@@ -365,20 +424,32 @@ fun resolveSlowSoleColors(config: ThemePaletteConfig): SlowSoleColors = SlowSole
     primaryBorder = config.color(ThemeField.PRIMARY, RgbPart.BORDER),
     secondary = config.color(ThemeField.SECONDARY, RgbPart.BACKGROUND),
     onSecondary = config.color(ThemeField.SECONDARY, RgbPart.TEXT),
+    secondaryBorder = config.color(ThemeField.SECONDARY, RgbPart.BORDER),
+    secondaryIcon = config.color(ThemeField.SECONDARY, RgbPart.ICON),
     neutral = config.color(ThemeField.NEUTRAL, RgbPart.BACKGROUND),
     onNeutral = config.color(ThemeField.NEUTRAL, RgbPart.TEXT),
     neutralBorder = config.color(ThemeField.NEUTRAL, RgbPart.BORDER),
+    neutralIcon = config.color(ThemeField.NEUTRAL, RgbPart.ICON),
     inactive = config.color(ThemeField.INACTIVE, RgbPart.BACKGROUND),
     onInactive = config.color(ThemeField.INACTIVE, RgbPart.TEXT),
     inactiveBorder = config.color(ThemeField.INACTIVE, RgbPart.BORDER),
+    inactiveIcon = config.color(ThemeField.INACTIVE, RgbPart.ICON),
     ok = config.color(ThemeField.OK, RgbPart.BACKGROUND),
     okText = config.color(ThemeField.OK, RgbPart.TEXT),
+    okBorder = config.color(ThemeField.OK, RgbPart.BORDER),
+    okIcon = config.color(ThemeField.OK, RgbPart.ICON),
     warning = config.color(ThemeField.WARNING, RgbPart.BACKGROUND),
     warningText = config.color(ThemeField.WARNING, RgbPart.TEXT),
+    warningBorder = config.color(ThemeField.WARNING, RgbPart.BORDER),
+    warningIcon = config.color(ThemeField.WARNING, RgbPart.ICON),
     alert = config.color(ThemeField.ALERT, RgbPart.BACKGROUND),
     alertText = config.color(ThemeField.ALERT, RgbPart.TEXT),
+    alertBorder = config.color(ThemeField.ALERT, RgbPart.BORDER),
+    alertIcon = config.color(ThemeField.ALERT, RgbPart.ICON),
     info = config.color(ThemeField.INFO, RgbPart.BACKGROUND),
     infoText = config.color(ThemeField.INFO, RgbPart.TEXT),
+    infoBorder = config.color(ThemeField.INFO, RgbPart.BORDER),
+    infoIcon = config.color(ThemeField.INFO, RgbPart.ICON),
     signBackground = config.sign.background.color(),
     signBorder = config.sign.border.color(),
     signText = config.sign.text.color()

@@ -175,13 +175,15 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
                     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                     bottomBar = {
                         NavigationBar(
-                            containerColor = colors.neutral,
-                            contentColor = colors.onNeutral,
-                            modifier = Modifier.rgbField(ThemeField.BACKGROUND, RgbPart.BACKGROUND)
+                            containerColor = colors.palette.color(ThemeField.NEUTRAL, RgbPart.BACKGROUND),
+                            contentColor = colors.palette.color(ThemeField.NEUTRAL, RgbPart.TEXT),
+                            modifier = Modifier.rgbField(ThemeField.NEUTRAL, RgbPart.BACKGROUND)
                         ) {
                             visibleTabs.forEachIndexed { index, tab ->
                                 val selected = selectedTab == tab
                                 val tabField = if (selected) ThemeField.PRIMARY else ThemeField.NEUTRAL
+                                val iconColor = colors.palette.color(tabField, RgbPart.ICON)
+                                val textColor = colors.palette.color(tabField, RgbPart.TEXT)
                                 NavigationBarItem(
                                     modifier = Modifier.rgbField(tabField, RgbPart.BACKGROUND),
                                     selected = selected,
@@ -195,22 +197,24 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
                                         Icon(
                                             tab.icon,
                                             contentDescription = tab.labelDe,
+                                            tint = iconColor,
                                             modifier = Modifier.rgbField(tabField, RgbPart.ICON)
                                         )
                                     },
                                     label = {
                                         Text(
                                             tab.labelDe,
+                                            color = textColor,
                                             maxLines = 1,
                                             modifier = Modifier.rgbField(tabField, RgbPart.TEXT)
                                         )
                                     },
                                     colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = colors.onPrimary,
-                                        selectedTextColor = colors.primary,
-                                        indicatorColor = colors.primary,
-                                        unselectedIconColor = colors.onNeutral,
-                                        unselectedTextColor = colors.onNeutral
+                                        selectedIconColor = iconColor,
+                                        selectedTextColor = textColor,
+                                        indicatorColor = colors.palette.color(ThemeField.PRIMARY, RgbPart.BACKGROUND),
+                                        unselectedIconColor = iconColor,
+                                        unselectedTextColor = textColor
                                     )
                                 )
                             }

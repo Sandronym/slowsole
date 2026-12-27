@@ -1,16 +1,20 @@
 package com.slowsole.app.ui.theme
 
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -18,6 +22,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import kotlin.math.abs
+import kotlin.math.hypot
 
 data class RgbTargetHit(val field: ThemeField, val part: RgbPart)
 
@@ -52,6 +57,21 @@ class RgbFieldRegistry {
         actionTargets.remove(key)
     }
 
+    private val scrollHandlers = LinkedHashMap<Any, (Float) -> Unit>()
+
+    fun registerScroll(key: Any, handler: (Float) -> Unit) {
+        scrollHandlers[key] = handler
+    }
+
+    fun unregisterScroll(key: Any) {
+        scrollHandlers.remove(key)
+    }
+
+    /** Scrolls the currently visible page while RGB mode is intercepting touches. */
+    fun scrollBy(delta: Float) {
+        scrollHandlers.values.lastOrNull()?.invoke(delta)
+    }
+
     fun hitAction(x: Float, y: Float): (() -> Unit)? {
         val point = Offset(x, y)
         return actionTargets.values
@@ -70,6 +90,21 @@ class RgbFieldRegistry {
     }
 }
 
+/** Lets the RGB touch overlay vertically scroll the page underneath it. */
+@Composable
+fun RegisterRgbScroll(scrollableState: ScrollableState) {
+    val registry = LocalRgbRegistry.current ?: return
+    val key = remember { Any() }
+    val latestState by rememberUpdatedState(scrollableState)
+    DisposableEffect(key, registry) {
+        registry.registerScroll(key) { delta ->
+            // Finger moves up (negative dy) -> content scrolls down (positive scroll delta).
+            latestState.dispatchRawDelta(-delta)
+        }
+        onDispose { registry.unregisterScroll(key) }
+    }
+}
+
 val LocalRgbRegistry = compositionLocalOf<RgbFieldRegistry?> { null }
 
 /** Marks a composable as an RGB-editable field/part. Inactive until RGB mode is enabled. */
@@ -77,12 +112,24 @@ val LocalRgbRegistry = compositionLocalOf<RgbFieldRegistry?> { null }
 fun Modifier.rgbField(field: ThemeField, part: RgbPart = RgbPart.BACKGROUND): Modifier {
     val registry = LocalRgbRegistry.current ?: return this
     val key = remember { Any() }
+    var bounds by remember { mutableStateOf<Rect?>(null) }
+    val latestField by rememberUpdatedState(field)
+    val latestPart by rememberUpdatedState(part)
     DisposableEffect(key, registry) {
-        onDispose { registry.unregister(key) }
+        onDispose {
+            bounds = null
+            registry.unregister(key)
+        }
+    }
+    // Re-register whenever the semantic field/part changes even if layout bounds stay identical.
+    SideEffect {
+        bounds?.let { registry.registerField(key, it, field, part) }
     }
     return this.onGloballyPositioned { coords ->
         if (coords.isAttached) {
-            registry.registerField(key, coords.boundsInRoot(), field, part)
+            val rect = coords.boundsInRoot()
+            bounds = rect
+            registry.registerField(key, rect, latestField, latestPart)
         }
     }
 }
@@ -96,9 +143,15 @@ fun Modifier.rgbAction(onClick: () -> Unit): Modifier {
     DisposableEffect(key, registry) {
         onDispose { registry.unregister(key) }
     }
+    var bounds by remember { mutableStateOf<Rect?>(null) }
+    SideEffect {
+        bounds?.let { registry.registerAction(key, it) { latestClick() } }
+    }
     return this.onGloballyPositioned { coords ->
         if (coords.isAttached) {
-            registry.registerAction(key, coords.boundsInRoot()) { latestClick() }
+            val rect = coords.boundsInRoot()
+            bounds = rect
+            registry.registerAction(key, rect) { latestClick() }
         }
     }
 }
@@ -123,13 +176,14 @@ fun RgbTouchOverlay(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val start = down.position
+                    var mode = 0 // 0 = tap, 1 = horizontal swipe, 2 = vertical scroll
                     var lastX = start.x
-                    var dragged = false
+                    var lastY = start.y
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) {
-                            if (!dragged) {
+                            if (mode == 0) {
                                 val action = registry.hitAction(start.x, start.y)
                                 if (action != null) {
                                     action()
@@ -138,17 +192,28 @@ fun RgbTouchOverlay(
                                         onFieldTap(hit.field, hit.part)
                                     }
                                 }
-                            } else {
+                            } else if (mode == 1) {
                                 val dx = lastX - start.x
                                 if (dx < -64f) onSwipeLeft() else if (dx > 64f) onSwipeRight()
                             }
                             change.consume()
                             break
                         }
-                        lastX = change.position.x
-                        if (!dragged && abs(lastX - start.x) > viewConfiguration.touchSlop) {
-                            dragged = true
+                        val x = change.position.x
+                        val y = change.position.y
+                        if (mode == 0) {
+                            val dx = x - start.x
+                            val dy = y - start.y
+                            if (hypot(dx, dy) > viewConfiguration.touchSlop) {
+                                mode = if (abs(dx) > abs(dy)) 1 else 2
+                            }
                         }
+                        if (mode == 2) {
+                            registry.scrollBy(y - lastY)
+                        } else {
+                            lastX = x
+                        }
+                        lastY = y
                         change.consume()
                     }
                 }

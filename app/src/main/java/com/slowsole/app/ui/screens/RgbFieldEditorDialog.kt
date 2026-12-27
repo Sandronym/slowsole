@@ -1,28 +1,25 @@
 package com.slowsole.app.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,22 +30,30 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.slowsole.app.data.settings.ThemeMode
 import com.slowsole.app.ui.theme.ButtonPreset
 import com.slowsole.app.ui.theme.HuePalette
 import com.slowsole.app.ui.theme.PartTone
 import com.slowsole.app.ui.theme.RgbPart
+import com.slowsole.app.ui.theme.SignPalette
 import com.slowsole.app.ui.theme.SignPartColor
 import com.slowsole.app.ui.theme.ThemeField
 import com.slowsole.app.ui.theme.ThemePaletteConfig
 import com.slowsole.app.ui.theme.hslToArgb
 import kotlin.math.roundToInt
 
+/**
+ * Compact RGB editor: fixed high-contrast chrome so sliders stay visible regardless of the
+ * palette being edited. Normal fields show one Hue slider followed by saturation/luminance for
+ * background, border, text and icons. Sign colours stay independently definable.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RgbFieldEditorDialog(
     field: ThemeField,
@@ -60,321 +65,479 @@ fun RgbFieldEditorDialog(
     onDismiss: () -> Unit
 ) {
     var working by remember(field) { mutableStateOf(config) }
-    var selectedPart by remember(field) {
+    val latestWorking by rememberUpdatedState(working)
+    var selectedSignPart by remember(field) {
         mutableStateOf(
             if (field == ThemeField.SIGN && initialPart == RgbPart.ICON) RgbPart.BACKGROUND else initialPart
         )
     }
-    val latestWorking by rememberUpdatedState(working)
-    val isSign = field == ThemeField.SIGN
-    val palette = working.palette(field)
-    val selectedPreset = working.detectPreset(field, darkTheme)
 
-    fun update(configUpdate: ThemePaletteConfig, saveNow: Boolean = false) {
-        working = configUpdate
-        if (saveNow) onSave(configUpdate)
+    val isSign = field == ThemeField.SIGN
+    val editorBg = if (darkTheme) Color(0xFF15181F) else Color(0xFFFFFFFF)
+    val editorText = if (darkTheme) Color(0xFFF3F4F6) else Color(0xFF111827)
+    val editorMuted = editorText.copy(alpha = 0.62f)
+    val editorAccent = Color(0xFF38BDF8)
+    val editorTrack = editorText.copy(alpha = 0.22f)
+
+    fun update(newConfig: ThemePaletteConfig, saveNow: Boolean = false) {
+        working = newConfig
+        if (saveNow) onSave(newConfig)
     }
 
     fun closeAndSave() {
-        onSave(working)
+        onSave(latestWorking)
         onDismiss()
     }
 
     AlertDialog(
         onDismissRequest = { closeAndSave() },
+        containerColor = editorBg,
+        titleContentColor = editorText,
+        textContentColor = editorText,
         title = {
             Column {
                 Text("RGB · ${field.displayNameDe}", fontWeight = FontWeight.Bold)
                 Text(
-                    text = field.detailDe,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = when {
+                        isSign -> "Eigene Farben für das Tempolimit-Schild."
+                        config.canonicalGroup(field) != null -> {
+                            val group = working.presetFor(field).displayNameDe
+                            "Gruppe: $group – Änderungen wirken auf alle $group-Elemente."
+                        }
+                        else -> "Alle Bereiche teilen sich den Hue; nur Sättigung und Helligkeit variieren."
+                    },
+                    fontSize = 12.sp,
+                    color = editorMuted
                 )
             }
         },
         text = {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 500.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // Live preview swatches for every part of this field.
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val parts = if (isSign) {
-                        listOf(RgbPart.BACKGROUND, RgbPart.BORDER, RgbPart.TEXT)
-                    } else {
-                        RgbPart.entries
-                    }
-                    parts.forEach { part ->
-                        val color = if (isSign) {
-                            working.sign.colorFor(part)
-                        } else {
-                            palette.color(part)
-                        }
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.clickable { selectedPart = part }
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(54.dp)
-                                    .background(color, RoundedCornerShape(12.dp))
-                                    .border(
-                                        width = if (selectedPart == part) 3.dp else 1.dp,
-                                        color = if (selectedPart == part) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.outline
-                                        },
-                                        shape = RoundedCornerShape(12.dp)
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {}
-                            Text(
-                                text = part.displayNameDe,
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-
-                if (!isSign) {
-                    Text(
-                        text = "Button-Gruppe / Preset",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        ButtonPreset.entries.forEach { preset ->
-                            FilterChip(
-                                selected = selectedPreset == preset,
-                                onClick = {
-                                    update(working.applyPreset(field, preset, darkTheme), saveNow = true)
-                                },
-                                label = { Text(preset.displayNameDe, maxLines = 1) }
-                            )
-                        }
-                    }
-                    Text(
-                        text = "Alle Bereiche teilen sich den Hue-Wert. Nur Sättigung und Helligkeit werden je Bereich geändert.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    Text(
-                        text = "Schilder sind ein eigenes Feld mit frei wählbaren Farben für Hintergrund, Rahmen und Text.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    val parts = if (isSign) {
-                        listOf(RgbPart.BACKGROUND, RgbPart.BORDER, RgbPart.TEXT)
-                    } else {
-                        RgbPart.entries
-                    }
-                    parts.forEach { part ->
-                        FilterChip(
-                            selected = selectedPart == part,
-                            onClick = { selectedPart = part },
-                            label = { Text(part.displayNameDe, maxLines = 1) }
-                        )
-                    }
-                }
-
                 if (isSign) {
-                    val current = working.sign.partFor(selectedPart)
-                    SignColorSliders(
-                        color = current,
-                        onChange = { newColor ->
-                            update(working.copy(sign = working.sign.withColor(selectedPart, newColor)))
+                    SignEditor(
+                        working = working,
+                        selectedPart = selectedSignPart,
+                        onSelectPart = { selectedSignPart = it },
+                        editorText = editorText,
+                        editorMuted = editorMuted,
+                        editorAccent = editorAccent,
+                        editorTrack = editorTrack,
+                        onChange = { newSign ->
+                            update(working.copy(sign = newSign))
                         },
                         onFinished = { onSave(latestWorking) }
                     )
                 } else {
-                    // Shared hue of the field.
-                    Text(
-                        text = "Hue · ${palette.hue.roundToInt()}°",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    if (working.canonicalGroup(field) == null) {
+                        GroupSelector(
+                            selected = working.presetFor(field),
+                            editorText = editorText,
+                            editorAccent = editorAccent,
+                            editorMuted = editorMuted,
+                            onSelect = { preset ->
+                                update(working.applyPreset(field, preset, darkTheme), saveNow = true)
+                            }
+                        )
+                    }
+
+                    val palette = working.palette(field)
+
+                    // 1. Shared hue slider at the top.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Hue",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = editorText
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            text = "${palette.hue.roundToInt()}°",
+                            fontSize = 12.sp,
+                            color = editorMuted
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(8.dp)
+                            .clip(RoundedCornerShape(4.dp))
                             .background(
                                 Brush.horizontalGradient(
                                     (0..6).map { Color(hslToArgb(it * 60f, 0.85f, 0.5f)) }
-                                ),
-                                RoundedCornerShape(4.dp)
+                                )
                             )
                     )
-                    Slider(
+                    CompactRgbSlider(
                         value = palette.hue,
+                        valueRange = 0f..359f,
+                        editorAccent = editorAccent,
+                        editorTrack = editorTrack,
                         onValueChange = { value ->
-                            update(
-                                working.updateField(field) { p: HuePalette -> p.withHue(value) }
-                            )
-                        },
-                        onValueChangeFinished = { onSave(working) },
-                        valueRange = 0f..359f
-                    )
-
-                    val tone = palette.tone(selectedPart)
-                    ToneSliders(
-                        label = selectedPart.displayNameDe,
-                        hue = palette.hue,
-                        tone = tone,
-                        onChange = { newTone ->
-                            update(
-                                working.updateField(field) { p ->
-                                    p.withTone(selectedPart, newTone)
-                                }
-                            )
+                            update(working.updateField(field) { p: HuePalette -> p.withHue(value) })
                         },
                         onFinished = { onSave(latestWorking) }
                     )
+
+                    // 2. Background, border, text and icons: saturation + luminance each.
+                    RgbPart.entries.forEach { part ->
+                        val tone = palette.tone(part)
+                        PartToneRow(
+                            part = part,
+                            color = palette.color(part),
+                            tone = tone,
+                            editorText = editorText,
+                            editorMuted = editorMuted,
+                            editorAccent = editorAccent,
+                            editorTrack = editorTrack,
+                            onChange = { newTone ->
+                                update(
+                                    working.updateField(field) { p ->
+                                        p.withTone(part, newTone)
+                                    }
+                                )
+                            },
+                            onFinished = { onSave(latestWorking) }
+                        )
+                    }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = { closeAndSave() }) {
+            TextButton(
+                onClick = { closeAndSave() },
+                colors = androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = editorAccent)
+            ) {
                 Text("Fertig")
             }
         }
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ToneSliders(
-    label: String,
-    hue: Float,
-    tone: PartTone,
-    onChange: (PartTone) -> Unit,
-    onFinished: () -> Unit
+private fun GroupSelector(
+    selected: ButtonPreset,
+    editorText: Color,
+    editorAccent: Color,
+    editorMuted: Color,
+    onSelect: (ButtonPreset) -> Unit
 ) {
-    Text(
-        text = "$label · Sättigung ${(tone.saturation * 100).roundToInt()} %",
-        style = MaterialTheme.typography.labelLarge,
-        fontWeight = FontWeight.SemiBold
-    )
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(6.dp)
-            .background(
-                Brush.horizontalGradient(
-                    listOf(
-                        Color(hslToArgb(hue, 0f, tone.luminance)),
-                        Color(hslToArgb(hue, 1f, tone.luminance))
-                    )
-                ),
-                RoundedCornerShape(3.dp)
-            )
-    )
-    Slider(
-        value = tone.saturation,
-        onValueChange = { onChange(tone.copy(saturation = it)) },
-        onValueChangeFinished = onFinished,
-        valueRange = 0f..1f
-    )
-
-    Text(
-        text = "$label · Helligkeit ${(tone.luminance * 100).roundToInt()} %",
-        style = MaterialTheme.typography.labelLarge,
-        fontWeight = FontWeight.SemiBold
-    )
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(6.dp)
-            .background(
-                Brush.horizontalGradient(
-                    listOf(
-                        Color(hslToArgb(hue, tone.saturation, 0f)),
-                        Color(hslToArgb(hue, tone.saturation, 0.5f)),
-                        Color(hslToArgb(hue, tone.saturation, 1f))
-                    )
-                ),
-                RoundedCornerShape(3.dp)
-            )
-    )
-    Slider(
-        value = tone.luminance,
-        onValueChange = { onChange(tone.copy(luminance = it)) },
-        onValueChangeFinished = onFinished,
-        valueRange = 0f..1f
-    )
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = "Button-Gruppe / Preset",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = editorText
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            ButtonPreset.entries.forEach { preset ->
+                EditorChip(
+                    label = preset.displayNameDe,
+                    selected = selected == preset,
+                    accent = editorAccent,
+                    textColor = editorText,
+                    borderColor = editorMuted,
+                    onClick = { onSelect(preset) }
+                )
+            }
+        }
+    }
 }
 
 @Composable
-private fun SignColorSliders(
-    color: SignPartColor,
-    onChange: (SignPartColor) -> Unit,
+private fun SignEditor(
+    working: ThemePaletteConfig,
+    selectedPart: RgbPart,
+    onSelectPart: (RgbPart) -> Unit,
+    editorText: Color,
+    editorMuted: Color,
+    editorAccent: Color,
+    editorTrack: Color,
+    onChange: (SignPalette) -> Unit,
     onFinished: () -> Unit
 ) {
-    Text(
-        text = "Farbton ${color.hue.roundToInt()}°",
-        style = MaterialTheme.typography.labelLarge,
-        fontWeight = FontWeight.SemiBold
-    )
+    val parts = listOf(RgbPart.BACKGROUND, RgbPart.BORDER, RgbPart.TEXT)
+    val color = working.sign.partFor(selectedPart)
+
+    // Preview of the whole sign with its three independent colours.
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(58.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(58.dp)
+                .clip(CircleShape)
+                .background(working.sign.background.color())
+                .border(6.dp, working.sign.border.color(), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "50",
+                color = working.sign.text.color(),
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 18.sp
+            )
+        }
+    }
+
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        parts.forEach { part ->
+            EditorChip(
+                label = part.displayNameDe,
+                selected = selectedPart == part,
+                accent = editorAccent,
+                textColor = editorText,
+                borderColor = editorMuted,
+                onClick = { onSelectPart(part) }
+            )
+        }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("Farbton", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = editorText)
+        Spacer(Modifier.weight(1f))
+        Text("${color.hue.roundToInt()}°", fontSize = 12.sp, color = editorMuted)
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(8.dp)
+            .clip(RoundedCornerShape(4.dp))
             .background(
                 Brush.horizontalGradient(
                     (0..6).map { Color(hslToArgb(it * 60f, 0.85f, 0.5f)) }
-                ),
-                RoundedCornerShape(4.dp)
+                )
             )
     )
-    Slider(
+    CompactRgbSlider(
         value = color.hue,
-        onValueChange = { onChange(color.copy(hue = it)) },
-        onValueChangeFinished = onFinished,
-        valueRange = 0f..359f
+        valueRange = 0f..359f,
+        editorAccent = editorAccent,
+        editorTrack = editorTrack,
+        onValueChange = { newHue ->
+            onChange(working.sign.withColor(selectedPart, color.copy(hue = newHue)))
+        },
+        onFinished = onFinished
     )
-    ToneSliders(
-        label = "Farbe",
-        hue = color.hue,
-        tone = PartTone(color.saturation, color.luminance),
-        onChange = { onChange(color.copy(saturation = it.saturation, luminance = it.luminance)) },
+
+    val tone = PartTone(color.saturation, color.luminance)
+    PartToneSliders(
+        label = selectedPart.displayNameDe,
+        swatch = color.color(),
+        tone = tone,
+        editorText = editorText,
+        editorMuted = editorMuted,
+        editorAccent = editorAccent,
+        editorTrack = editorTrack,
+        onChange = { newTone ->
+            onChange(
+                working.sign.withColor(
+                    selectedPart,
+                    color.copy(saturation = newTone.saturation, luminance = newTone.luminance)
+                )
+            )
+        },
         onFinished = onFinished
     )
 }
 
-private fun com.slowsole.app.ui.theme.SignPalette.partFor(part: RgbPart): SignPartColor = when (part) {
+@Composable
+private fun PartToneRow(
+    part: RgbPart,
+    color: Color,
+    tone: PartTone,
+    editorText: Color,
+    editorMuted: Color,
+    editorAccent: Color,
+    editorTrack: Color,
+    onChange: (PartTone) -> Unit,
+    onFinished: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(12.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(color)
+                .border(1.dp, editorMuted.copy(alpha = 0.7f), RoundedCornerShape(3.dp))
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = part.displayNameDe,
+            modifier = Modifier.width(74.dp),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = editorText,
+            maxLines = 1
+        )
+        PartToneSliders(
+            label = "",
+            swatch = null,
+            tone = tone,
+            editorText = editorText,
+            editorMuted = editorMuted,
+            editorAccent = editorAccent,
+            editorTrack = editorTrack,
+            onChange = onChange,
+            onFinished = onFinished,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun PartToneSliders(
+    label: String,
+    swatch: Color?,
+    tone: PartTone,
+    editorText: Color,
+    editorMuted: Color,
+    editorAccent: Color,
+    editorTrack: Color,
+    onChange: (PartTone) -> Unit,
+    onFinished: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier) {
+        if (label.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (swatch != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(12.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(swatch)
+                            .border(1.dp, editorMuted.copy(alpha = 0.7f), RoundedCornerShape(3.dp))
+                    )
+                    Spacer(Modifier.width(5.dp))
+                }
+                Text(text = label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = editorText)
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Sättigung ${(tone.saturation * 100).roundToInt()} %",
+                    fontSize = 10.sp,
+                    color = editorMuted,
+                    maxLines = 1
+                )
+                CompactRgbSlider(
+                    value = tone.saturation,
+                    valueRange = 0f..1f,
+                    editorAccent = editorAccent,
+                    editorTrack = editorTrack,
+                    onValueChange = { onChange(tone.copy(saturation = it)) },
+                    onFinished = onFinished
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Helligkeit ${(tone.luminance * 100).roundToInt()} %",
+                    fontSize = 10.sp,
+                    color = editorMuted,
+                    maxLines = 1
+                )
+                CompactRgbSlider(
+                    value = tone.luminance,
+                    valueRange = 0f..1f,
+                    editorAccent = editorAccent,
+                    editorTrack = editorTrack,
+                    onValueChange = { onChange(tone.copy(luminance = it)) },
+                    onFinished = onFinished
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactRgbSlider(
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    editorAccent: Color,
+    editorTrack: Color,
+    onValueChange: (Float) -> Unit,
+    onFinished: () -> Unit
+) {
+    Slider(
+        value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+        onValueChange = onValueChange,
+        onValueChangeFinished = onFinished,
+        valueRange = valueRange,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(28.dp),
+        colors = SliderDefaults.colors(
+            thumbColor = editorAccent,
+            activeTrackColor = editorAccent,
+            inactiveTrackColor = editorTrack,
+            activeTickColor = Color.Transparent,
+            inactiveTickColor = Color.Transparent
+        )
+    )
+}
+
+@Composable
+private fun EditorChip(
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    textColor: Color,
+    borderColor: Color,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier = Modifier
+            .clip(shape)
+            .background(if (selected) accent.copy(alpha = 0.22f) else Color.Transparent)
+            .border(1.dp, if (selected) accent else borderColor.copy(alpha = 0.55f), shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 4.dp)
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) accent else textColor,
+            maxLines = 1
+        )
+    }
+}
+
+private fun SignPalette.partFor(part: RgbPart): SignPartColor = when (part) {
     RgbPart.BACKGROUND -> background
     RgbPart.BORDER -> border
     RgbPart.TEXT, RgbPart.ICON -> text
 }
 
-private fun com.slowsole.app.ui.theme.SignPalette.colorFor(part: RgbPart): Color = partFor(part).color()
-
-private fun com.slowsole.app.ui.theme.SignPalette.withColor(
-    part: RgbPart,
-    color: SignPartColor
-): com.slowsole.app.ui.theme.SignPalette = when (part) {
+private fun SignPalette.withColor(part: RgbPart, color: SignPartColor): SignPalette = when (part) {
     RgbPart.BACKGROUND -> copy(background = color)
     RgbPart.BORDER -> copy(border = color)
     RgbPart.TEXT, RgbPart.ICON -> copy(text = color)

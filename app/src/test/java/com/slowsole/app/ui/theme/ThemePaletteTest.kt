@@ -45,19 +45,44 @@ class ThemePaletteTest {
     }
 
     @Test
-    fun presetsCopyNamedGroupsAndCustomStaysIndependent() {
+    fun groupFieldsSharePaletteAndEditingPropagatesToAllMembers() {
         val dark = true
         var config = ThemePaletteConfig.defaultFor(dark)
-        config = config.updateField(ThemeField.PRIMARY) { it.withHue(310f) }
-        val withPreset = config.applyPreset(ThemeField.INFO, ButtonPreset.PRIMARY, dark)
-        assertEquals(310f, withPreset.palette(ThemeField.INFO).hue, 0.001f)
-        assertEquals(ButtonPreset.PRIMARY, withPreset.detectPreset(ThemeField.INFO, dark))
+        // A field linked to the Primär group resolves to the shared primary palette.
+        val linked = config.applyPreset(ThemeField.INFO, ButtonPreset.PRIMARY, dark)
+        assertEquals(ButtonPreset.PRIMARY, linked.detectPreset(ThemeField.INFO, dark))
+        assertEquals(linked.palette(ThemeField.PRIMARY), linked.palette(ThemeField.INFO))
 
-        val custom = withPreset.applyPreset(ThemeField.INFO, ButtonPreset.CUSTOM, dark)
-        assertEquals(ThemeField.INFO.defaultPalette(dark), custom.palette(ThemeField.INFO))
+        // Changing the linked field updates the shared Primary palette; group label stays Primär.
+        val edited = linked.updateField(ThemeField.INFO) { it.withHue(123f) }
+        assertEquals(123f, edited.palette(ThemeField.INFO).hue, 0.001f)
+        assertEquals(123f, edited.palette(ThemeField.PRIMARY).hue, 0.001f)
+        assertEquals(ButtonPreset.PRIMARY, edited.detectPreset(ThemeField.INFO, dark))
+
+        // Detaching keeps current colours independent and stays Custom after editing.
+        val custom = edited.applyPreset(ThemeField.INFO, ButtonPreset.CUSTOM, dark)
         assertEquals(ButtonPreset.CUSTOM, custom.detectPreset(ThemeField.INFO, dark))
-        // Editing one field does not mutate the primary group palette.
-        assertEquals(310f, custom.palette(ThemeField.PRIMARY).hue, 0.001f)
+        assertEquals(123f, custom.palette(ThemeField.INFO).hue, 0.001f)
+        val customEdited = custom.updateField(ThemeField.INFO) { it.withHue(40f) }
+        assertEquals(40f, customEdited.palette(ThemeField.INFO).hue, 0.001f)
+        assertEquals(123f, customEdited.palette(ThemeField.PRIMARY).hue, 0.001f)
+
+        // Canonical button groups cannot be detached; editing stays in their group.
+        assertEquals(ButtonPreset.PRIMARY, customEdited.detectPreset(ThemeField.PRIMARY, dark))
+        val afterPrimaryEdit = customEdited.updateField(ThemeField.PRIMARY) { it.withHue(77f) }
+        assertEquals(77f, afterPrimaryEdit.palette(ThemeField.PRIMARY).hue, 0.001f)
+        assertEquals(ButtonPreset.PRIMARY, afterPrimaryEdit.detectPreset(ThemeField.PRIMARY, dark))
+    }
+
+    @Test
+    fun groupAssignmentsSurviveJsonRoundTrip() {
+        val dark = true
+        val config = ThemePaletteConfig.defaultFor(dark)
+            .applyPreset(ThemeField.INFO, ButtonPreset.SECONDARY, dark)
+            .updateField(ThemeField.SECONDARY) { it.withHue(88f) }
+        val decoded = ThemePaletteConfig.decode(config.toJson(), dark)
+        assertEquals(ButtonPreset.SECONDARY, decoded.detectPreset(ThemeField.INFO, dark))
+        assertEquals(88f, decoded.palette(ThemeField.INFO).hue, 0.001f)
     }
 
     @Test
