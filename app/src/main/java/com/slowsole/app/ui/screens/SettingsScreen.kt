@@ -966,6 +966,14 @@ private fun SettingsScreenContent(
                 onInfo = { infoDialog = it }
             )
             PermissionStepRow(
+                title = "Vollbild-Benachrichtigungen",
+                description = "Zeigt die Always-On-Tempoanzeige auf dem Sperrbildschirm.",
+                granted = permissions.fullScreenIntent,
+                actionLabel = "Öffnen",
+                onAction = { PermissionAndSystemHelper.openFullScreenIntentSettings(context) },
+                onInfo = { infoDialog = it }
+            )
+            PermissionStepRow(
                 title = "Benachrichtigungen",
                 description = "Dezente Statusanzeige während der Fahrt.",
                 granted = permissions.postNotifications,

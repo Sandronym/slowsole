@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.lifecycle.lifecycleScope
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
@@ -79,6 +80,10 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             SlowSoleAppRoot(viewModel = viewModel)
+        }
+
+        lifecycleScope.launch {
+            (application as SlowSoleApplication).quitRequests.collect { finishAndRemoveTask() }
         }
     }
 

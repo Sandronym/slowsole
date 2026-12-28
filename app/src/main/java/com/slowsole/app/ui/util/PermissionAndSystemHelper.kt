@@ -23,7 +23,9 @@ data class S24PermissionChecklist(
     val postNotifications: Boolean,
     val recordAudio: Boolean,
     val batteryOptimizationIgnored: Boolean,
-    val geminiAccessibilityEnabled: Boolean = false
+    val geminiAccessibilityEnabled: Boolean = false,
+    /** Android 14+: needed so the Always-On view can appear on the lock screen. */
+    val fullScreenIntent: Boolean = true
 ) {
     val criticalMissingCount: Int
         get() = listOf(
@@ -77,7 +79,8 @@ object PermissionAndSystemHelper {
             postNotifications = notifications,
             recordAudio = audio,
             batteryOptimizationIgnored = batteryIgnored,
-            geminiAccessibilityEnabled = isAccessibilityServiceEnabled(context)
+            geminiAccessibilityEnabled = isAccessibilityServiceEnabled(context),
+            fullScreenIntent = canUseFullScreenIntent(context)
         )
     }
 
@@ -116,6 +119,21 @@ object PermissionAndSystemHelper {
                 }
                 .sortedBy { it.name.lowercase() }
         }.getOrDefault(emptyList())
+    }
+
+    fun canUseFullScreenIntent(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return true
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        return nm.canUseFullScreenIntent()
+    }
+
+    fun openFullScreenIntentSettings(context: Context) {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${context.packageName}"))
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+        }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(intent) }
     }
 
     fun openOverlaySettings(context: Context) {

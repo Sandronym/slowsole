@@ -11,6 +11,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
@@ -31,6 +36,8 @@ import com.slowsole.app.domain.model.WarningLevel
 import com.slowsole.app.domain.service.GpsPowerMode
 import com.slowsole.app.domain.service.GpsPowerPolicy
 import com.slowsole.app.domain.warning.SpeedWarningEngine
+import com.slowsole.app.ui.theme.SignPalette
+import com.slowsole.app.ui.theme.hslToArgb
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -127,6 +134,15 @@ class LocationService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
+            ACTION_QUIT_APP -> {
+                // "X" in the notification: shut down SlowSole completely (drive, demo, voice, screens).
+                app.testTrackSimulator.pause()
+                app.voiceController.stopSession()
+                app.requestQuit()
+                stopDrivingAndSelf("SlowSole beendet")
+                return START_NOT_STICKY
+            }
+
             ACTION_STOP_DRIVING -> {
                 stopDrivingAndSelf("Fahrt beendet (${connectedCarName} getrennt)")
                 return START_NOT_STICKY
@@ -421,35 +437,67 @@ class LocationService : Service() {
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val stopIntent = PendingIntent.getService(
+        val quitIntent = PendingIntent.getService(
             this,
             101,
-            Intent(this, LocationService::class.java).apply { action = ACTION_STOP_DRIVING },
+            Intent(this, LocationService::class.java).apply { action = ACTION_QUIT_APP },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val limitText = speedLimitKmh?.let { " / Limit $it" } ?: ""
-        val statusPrefix = when (warningLevel) {
-            WarningLevel.RADAR_ALERT -> "RADAR-WARNUNG · "
-            WarningLevel.GENERAL_OVERSPEED -> "Tempo hoch · "
-            WarningLevel.NONE -> ""
+        val statusText = when (warningLevel) {
+            WarningLevel.RADAR_ALERT -> "Radar voraus"
+            WarningLevel.GENERAL_OVERSPEED -> "Zu schnell"
+            WarningLevel.NONE -> if (speedLimitKmh != null) "Zone $speedLimitKmh" else "Tempolimit unbekannt"
         }
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_radar)
-            .setContentTitle("SlowSole aktiv ($connectedCarName)")
-            .setContentText("$statusPrefix${speedKmh.roundToInt()} km/h$limitText · ${powerMode.displayNameDe}")
+            .setLargeIcon(renderSignBitmap(speedLimitKmh, warningLevel))
+            .setContentTitle("${speedKmh.roundToInt()} km/h")
+            .setContentText(statusText)
+            .setShowWhen(false)
             .setOngoing(true)
             .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(openIntent)
-            .addAction(0, "Beenden", stopIntent)
+            .addAction(0, "✕  Beenden", quitIntent)
             .build()
+    }
+
+    /** Round speed-limit sign as notification picture (user sign colors; red/white/black while warning). */
+    private fun renderSignBitmap(speedLimitKmh: Int?, warningLevel: WarningLevel): Bitmap {
+        val size = (64 * resources.displayMetrics.density).roundToInt().coerceAtLeast(96)
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val palette = currentSettings.themePalettes?.sign ?: SignPalette.Default
+        val warning = warningLevel != WarningLevel.NONE
+        val bg = if (warning) Color.WHITE else hslToArgb(palette.background.hue, palette.background.saturation, palette.background.luminance)
+        val border = if (warning) Color.parseColor("#FFDC2626") else hslToArgb(palette.border.hue, palette.border.saturation, palette.border.luminance)
+        val textColor = if (warning) Color.BLACK else hslToArgb(palette.text.hue, palette.text.saturation, palette.text.luminance)
+        val stroke = size * 0.11f
+        val radius = size / 2f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.color = border
+        canvas.drawCircle(radius, radius, radius, paint)
+        paint.color = bg
+        canvas.drawCircle(radius, radius, radius - stroke, paint)
+        val label = speedLimitKmh?.toString() ?: "--"
+        paint.color = textColor
+        paint.typeface = Typeface.DEFAULT_BOLD
+        paint.textAlign = Paint.Align.CENTER
+        paint.textSize = size * if (label.length >= 3) 0.34f else 0.42f
+        val baseline = radius - (paint.descent() + paint.ascent()) / 2f
+        canvas.drawText(label, radius, baseline, paint)
+        return bitmap
     }
 
     companion object {
         const val ACTION_START_DRIVING = "com.slowsole.app.action.START_DRIVING"
         const val ACTION_STOP_DRIVING = "com.slowsole.app.action.STOP_DRIVING"
+        const val ACTION_QUIT_APP = "com.slowsole.app.action.QUIT_APP"
         const val EXTRA_CAR_NAME = "extra_car_name"
         private const val CHANNEL_ID = "slowsole_driving_service"
         private const val NOTIFICATION_ID = 401

@@ -1,6 +1,9 @@
 package com.slowsole.app
 
 import android.app.Application
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import com.slowsole.app.audio.AlertAudioPlayer
 import com.slowsole.app.audio.AlertVibrator
 import com.slowsole.app.data.db.SlowSoleDatabase
@@ -40,6 +43,15 @@ class SlowSoleApplication : Application() {
         private set
     lateinit var testTrackSimulator: TestTrackSimulator
         private set
+
+    private val _quitRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** Emitted when the user taps "X Beenden" in the notification: all SlowSole screens close. */
+    val quitRequests: SharedFlow<Unit> = _quitRequests.asSharedFlow()
+
+    fun requestQuit() {
+        _quitRequests.tryEmit(Unit)
+    }
 
     override fun onCreate() {
         super.onCreate()

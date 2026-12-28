@@ -54,9 +54,11 @@ internal fun resolveOverlayDisplayMode(
     isAppVisible: Boolean,
     level: WarningLevel,
     isTemporarilyDismissed: Boolean,
-    shouldTriggerAlert: Boolean
+    shouldTriggerAlert: Boolean,
+    lockScreenViewHandlesWarning: Boolean = false
 ): OverlayDisplayMode {
-    if (!enabled || !canDrawOverlays || isAppVisible) {
+    // Locked phone with Always-On enabled: the dark lock-screen view shows the warning instead.
+    if (!enabled || !canDrawOverlays || isAppVisible || lockScreenViewHandlesWarning) {
         return OverlayDisplayMode.HIDDEN
     }
     val hasActiveWarning = level != WarningLevel.NONE
@@ -244,11 +246,16 @@ class WarningOverlayManager(private val context: Context) {
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
             when (intent.action) {
-                Intent.ACTION_SCREEN_OFF -> mainHandler.post { maybeLaunchLockView(screenJustTurnedOff = true) }
+                // Short delay so the keyguard is engaged before the lock-screen view starts.
+                Intent.ACTION_SCREEN_OFF -> mainHandler.postDelayed(
+                    { maybeLaunchLockView(screenJustTurnedOff = true) },
+                    SCREEN_OFF_LAUNCH_DELAY_MS
+                )
                 // Phone unlocked: hand over to the normal overlay; next lock shows the dimmed view again.
                 Intent.ACTION_USER_PRESENT -> mainHandler.post {
                     lockViewDismissedByUser = false
                     LockScreenSpeedActivity.finishIfShowing()
+                    renderFromLastState()
                 }
             }
         }
@@ -298,14 +305,13 @@ class WarningOverlayManager(private val context: Context) {
             newWarningTriggered = newWarningTriggered
         )
         if (!launch) return
-        // Background activity start is allowed because SlowSole holds the overlay permission.
-        runCatching {
-            context.startActivity(
-                Intent(context, LockScreenSpeedActivity::class.java).addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
-                )
-            )
-        }
+        val intent = Intent(context, LockScreenSpeedActivity::class.java).addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
+        )
+        // 1) Official lock-screen path: silent full-screen-intent notification (wakes the screen).
+        LockScreenSpeedActivity.postFullScreenLaunch(context, intent)
+        // 2) Direct start as fallback (allowed in background via the overlay permission).
+        runCatching { context.startActivity(intent) }
     }
 
     private fun ensureScreenReceiver() {
@@ -347,7 +353,8 @@ class WarningOverlayManager(private val context: Context) {
             isAppVisible = isAppVisible,
             level = evaluation.level,
             isTemporarilyDismissed = isDismissed,
-            shouldTriggerAlert = evaluation.shouldTriggerAlert
+            shouldTriggerAlert = evaluation.shouldTriggerAlert,
+            lockScreenViewHandlesWarning = lastAlwaysOnDimmed && keyguardManager.isKeyguardLocked
         )
 
         if (mode == OverlayDisplayMode.HIDDEN) {
@@ -722,6 +729,7 @@ class WarningOverlayManager(private val context: Context) {
     companion object {
         private const val WRAPPER_SIZE_DP = 248
         private const val CARD_SIZE_DP = 186
+        private const val SCREEN_OFF_LAUNCH_DELAY_MS = 400L
         private const val CARD_CORNER_DP = 30
         private const val SIGN_SIZE_DP = 102
     }

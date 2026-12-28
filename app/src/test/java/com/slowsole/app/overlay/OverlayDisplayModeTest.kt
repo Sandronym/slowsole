@@ -39,6 +39,20 @@ class OverlayDisplayModeTest {
     }
 
     @Test
+    fun noSquareOverlayOnLockedPhoneWhenDarkLockScreenViewHandlesIt() {
+        val mode = resolveOverlayDisplayMode(
+            enabled = true,
+            canDrawOverlays = true,
+            isAppVisible = false,
+            level = WarningLevel.RADAR_ALERT,
+            isTemporarilyDismissed = false,
+            shouldTriggerAlert = true,
+            lockScreenViewHandlesWarning = true
+        )
+        assertEquals(OverlayDisplayMode.HIDDEN, mode)
+    }
+
+    @Test
     fun dismissedWarningHidesCompletely() {
         assertEquals(OverlayDisplayMode.HIDDEN, mode(level = WarningLevel.RADAR_ALERT, dismissed = true))
     }

@@ -20,6 +20,7 @@
     <!-- Floating Warning Overlay & Notifications -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
     <!-- Voice ("Hey Radar"), Vibration, Network (OSM / Overpass), Samsung Battery Setup -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />

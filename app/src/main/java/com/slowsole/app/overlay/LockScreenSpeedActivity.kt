@@ -1,12 +1,21 @@
 package com.slowsole.app.overlay
 
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.slowsole.app.R
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -20,10 +29,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
@@ -31,14 +38,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
@@ -47,13 +51,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.slowsole.app.SlowSoleApplication
 import com.slowsole.app.domain.model.WarningLevel
-import kotlinx.coroutines.delay
 import java.lang.ref.WeakReference
-import kotlin.random.Random
 
 /**
  * Always-On view on the LOCK SCREEN during a drive (or running demo track).
- * - Black background, very dim sign + current speed, minimal screen brightness (OLED friendly).
+ * - Black background, dimmed sign + current speed, low screen brightness (OLED friendly), always centered.
  * - On overspeed / radar: full brightness, red sign, white background, black digits, radiating glow.
  * - Tap or power button: turns off until the next warning (warnings wake the screen again).
  * - Unlocking the phone closes it; then only the normal warning overlay is used.
@@ -76,6 +78,7 @@ class LockScreenSpeedActivity : ComponentActivity() {
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         current = WeakReference(this)
+        cancelFullScreenLaunch(this)
 
         setContent {
             val state by app.overlayManager.lockScreenState.collectAsState()
@@ -89,18 +92,31 @@ class LockScreenSpeedActivity : ComponentActivity() {
         }
     }
 
+    private var seenOnSinceMs: Long = 0L
+
     override fun onStart() {
         super.onStart()
         app.overlayManager.onLockViewVisibilityChanged(showing = true, userTurnedOff = false)
     }
 
+    override fun onResume() {
+        super.onResume()
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        seenOnSinceMs = if (pm.isInteractive) System.currentTimeMillis() else 0L
+    }
+
     override fun onStop() {
         super.onStop()
-        // Power button pressed while visible -> user wants the screen off until the next warning.
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-        app.overlayManager.onLockViewVisibilityChanged(showing = false, userTurnedOff = !pm.isInteractive)
-        // Always finish so each launch is fresh and can wake the screen again.
-        if (!isFinishing) finish()
+        // Only a real power-button press counts as "turn off": the view must have been visible with the
+        // screen on for a moment. A start while the screen was still turning off must NOT dismiss it.
+        val wasReallyVisible = seenOnSinceMs > 0L &&
+            System.currentTimeMillis() - seenOnSinceMs >= MIN_VISIBLE_BEFORE_DISMISS_MS
+        val userTurnedOff = !pm.isInteractive && wasReallyVisible
+        app.overlayManager.onLockViewVisibilityChanged(showing = false, userTurnedOff = userTurnedOff)
+        seenOnSinceMs = 0L
+        // Screen still on -> user left (e.g. unlocked); a fresh launch is needed next time.
+        if (userTurnedOff || pm.isInteractive) finish()
     }
 
     override fun onDestroy() {
@@ -124,11 +140,54 @@ class LockScreenSpeedActivity : ComponentActivity() {
     }
 
     companion object {
-        private const val DIMMED_BRIGHTNESS = 0.02f
+        private const val DIMMED_BRIGHTNESS = 0.06f
+        private const val MIN_VISIBLE_BEFORE_DISMISS_MS = 1_500L
+        private const val FSI_CHANNEL_ID = "slowsole_lockscreen_view"
+        private const val FSI_NOTIFICATION_ID = 402
         private var current: WeakReference<LockScreenSpeedActivity>? = null
 
         fun finishIfShowing() {
             current?.get()?.finish()
+        }
+
+        /** Silent full-screen-intent notification: Android's official way to show a view on the lock screen. */
+        fun postFullScreenLaunch(context: Context, intent: Intent) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !nm.canUseFullScreenIntent()) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) return
+            nm.createNotificationChannel(
+                NotificationChannel(FSI_CHANNEL_ID, "Sperrbildschirm-Anzeige", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Startet die Always-On-Tempoanzeige auf dem Sperrbildschirm"
+                    setSound(null, null)
+                    enableVibration(false)
+                    setShowBadge(false)
+                    lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                }
+            )
+            val pi = PendingIntent.getActivity(
+                context, 402, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val notification = NotificationCompat.Builder(context, FSI_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification_radar)
+                .setContentTitle("SlowSole")
+                .setContentText("Tempoanzeige")
+                .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setSilent(true)
+                .setAutoCancel(true)
+                .setTimeoutAfter(5_000L)
+                .setFullScreenIntent(pi, true)
+                .build()
+            runCatching { nm.notify(FSI_NOTIFICATION_ID, notification) }
+        }
+
+        fun cancelFullScreenLaunch(context: Context) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(FSI_NOTIFICATION_ID)
         }
     }
 }
@@ -137,15 +196,6 @@ class LockScreenSpeedActivity : ComponentActivity() {
 private fun LockScreenSpeedContent(state: LockScreenSpeedState, onTap: () -> Unit) {
     val warning = state.level != WarningLevel.NONE
     val isRadar = state.level == WarningLevel.RADAR_ALERT
-
-    // Gentle pixel shift every minute against OLED burn-in while dimmed.
-    var shift by remember { mutableStateOf(Offset.Zero) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(60_000L)
-            shift = Offset(Random.nextInt(-24, 25).toFloat(), Random.nextInt(-40, 41).toFloat())
-        }
-    }
 
     Box(
         modifier = Modifier
@@ -158,21 +208,21 @@ private fun LockScreenSpeedContent(state: LockScreenSpeedState, onTap: () -> Uni
             ),
         contentAlignment = Alignment.Center
     ) {
+        // Fixed-size column: sign is always exactly centered, warning text never shifts the layout.
         Column(
-            modifier = Modifier
-                .offset(x = shift.x.dp, y = shift.y.dp)
-                .alpha(if (warning) 1f else 0.35f),
+            modifier = Modifier.alpha(if (warning) 1f else DIMMED_CONTENT_ALPHA),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            if (warning) {
-                Text(
-                    text = if (isRadar) "RADAR · ${state.radarDistanceMeters ?: 0} m" else "+${state.overspeedPercent} %",
-                    color = if (isRadar) Color(0xFFFFE4E6) else Color(0xFFFEF08A),
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(Modifier.height(28.dp))
+            Box(Modifier.height(SLOT_HEIGHT), contentAlignment = Alignment.BottomCenter) {
+                if (warning) {
+                    Text(
+                        text = if (isRadar) "RADAR · ${state.radarDistanceMeters ?: 0} m" else "+${state.overspeedPercent} %",
+                        color = if (isRadar) Color(0xFFFFE4E6) else Color(0xFFFEF08A),
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
             Box(contentAlignment = Alignment.Center, modifier = Modifier.size(300.dp)) {
                 if (warning) RadiatingRings(color = if (isRadar) Color(0xFFEF4444) else Color(0xFFF97316), urgent = isRadar)
@@ -196,16 +246,20 @@ private fun LockScreenSpeedContent(state: LockScreenSpeedState, onTap: () -> Uni
                     )
                 }
             }
-            Spacer(Modifier.height(20.dp))
-            Text(
-                text = "${state.speedKmh} km/h",
-                color = if (warning) Color.White else Color(0xFFE2E8F0),
-                fontSize = 48.sp,
-                fontWeight = FontWeight.Bold
-            )
+            Box(Modifier.height(SLOT_HEIGHT), contentAlignment = Alignment.TopCenter) {
+                Text(
+                    text = "${state.speedKmh} km/h",
+                    color = if (warning) Color.White else Color(0xFFE2E8F0),
+                    fontSize = 48.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
     }
 }
+
+private const val DIMMED_CONTENT_ALPHA = 0.6f
+private val SLOT_HEIGHT = 72.dp
 
 @Composable
 private fun RadiatingRings(color: Color, urgent: Boolean) {
