@@ -641,7 +641,14 @@ fun DashboardScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { thresholdEditor = null }) { Text("Fertig") }
+                androidx.compose.material3.Button(
+                    onClick = { thresholdEditor = null },
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = slowSoleColors.primary,
+                        contentColor = slowSoleColors.onPrimary
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, slowSoleColors.primaryBorder)
+                ) { Text("Fertig", fontWeight = FontWeight.Bold) }
             }
         )
     }

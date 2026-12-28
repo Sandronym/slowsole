@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -56,6 +57,8 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -267,25 +270,6 @@ private fun SettingsScreenContent(
             fontWeight = FontWeight.Bold
         )
 
-        // RGB mode control stays visible and reachable while everything else is inactive.
-        RgbModeCard(
-            active = settings.rgbModeEnabled,
-            onStart = { onSetRgbModeEnabled(true) },
-            onExit = onExitRgbMode,
-            onInfo = {
-                infoDialog = InfoContent(
-                    "RGB-Modus",
-                    "Im RGB-Modus sind alle Oberflächen, Texte, Hintergründe, Rahmen und Icons inaktiv. " +
-                        "Tippe auf eine Fläche oder ein Element, um deren Farbfeld im RGB-Fenster zu ändern. " +
-                        "Tabs bleiben sichtbar und werden per Wischen gewechselt. " +
-                        "Jedes Feld ist an einen Hue-Wert gebunden; Rahmen, Hintergrund, Text und Icon unterscheiden sich nur in Sättigung und Helligkeit. " +
-                        "Für Buttons gibt es die Presets Primär, Sekundär, Neutral, Inaktiv und ein unabhängiges Custom-Feld. " +
-                        "Schilder haben ein eigenes Farbfeld mit frei wählbaren Farben. " +
-                        "Beenden und speichern kannst du hier über den Button."
-                )
-            }
-        )
-
         SettingsTile(
             modifier = Modifier.fillMaxWidth(),
             icon = Icons.Default.Palette,
@@ -419,6 +403,25 @@ private fun SettingsScreenContent(
             ),
             onInfo = { infoDialog = it }
         )
+
+        // RGB mode control at the very bottom; stays reachable while everything else is inactive.
+        RgbModeCard(
+            active = settings.rgbModeEnabled,
+            onStart = { onSetRgbModeEnabled(true) },
+            onExit = onExitRgbMode,
+            onInfo = {
+                infoDialog = InfoContent(
+                    "RGB-Modus",
+                    "Im RGB-Modus sind alle Oberflächen, Texte, Hintergründe, Rahmen und Icons inaktiv. " +
+                        "Tippe auf eine Fläche oder ein Element, um deren Farbfeld im RGB-Fenster zu ändern. " +
+                        "Tabs bleiben sichtbar und werden per Wischen gewechselt. " +
+                        "Jedes Feld ist an einen Hue-Wert gebunden; Rahmen, Hintergrund, Text und Icon unterscheiden sich nur in Sättigung und Helligkeit. " +
+                        "Für Buttons gibt es die Presets Primär, Sekundär, Neutral, Inaktiv und ein unabhängiges Custom-Feld. " +
+                        "Schilder haben ein eigenes Farbfeld mit frei wählbaren Farben. " +
+                        "Beenden und speichern kannst du hier über den Button."
+                )
+            }
+        )
     }
 
     when (activeDialog) {
@@ -442,6 +445,7 @@ private fun SettingsScreenContent(
                     modifier = Modifier.weight(1f)
                 )
                 Switch(
+                    colors = primarySwitchColors(),
                     checked = settings.themeMode == ThemeMode.DARK,
                     enabled = settings.themeMode != ThemeMode.SYSTEM,
                     onCheckedChange = { dark ->
@@ -460,6 +464,7 @@ private fun SettingsScreenContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Checkbox(
+                    colors = primaryCheckboxColors(),
                     checked = settings.themeMode == ThemeMode.SYSTEM,
                     onCheckedChange = { useSystem ->
                         onSetThemeMode(if (useSystem) ThemeMode.SYSTEM else ThemeMode.DARK)
@@ -481,6 +486,7 @@ private fun SettingsScreenContent(
             ) {
                 Text("Demo-Tab anzeigen", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Switch(
+                    colors = primarySwitchColors(),
                     checked = settings.showDemoTab,
                     onCheckedChange = onSetShowDemoTab
                 )
@@ -534,6 +540,7 @@ private fun SettingsScreenContent(
                     modifier = Modifier.weight(1f)
                 )
                 Switch(
+                    colors = primarySwitchColors(),
                     checked = settings.autoStartOnBluetoothEnabled,
                     onCheckedChange = onSetAutoStartOnBluetooth
                 )
@@ -1110,7 +1117,7 @@ private fun SettingsScreenContent(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { infoDialog = null }) { Text("Schließen") }
+                PrimaryDialogButton(text = "Schließen", onClick = { infoDialog = null })
             }
         )
     }
@@ -1171,6 +1178,23 @@ private fun RgbModeCard(
                     )
                 }
                 InfoIcon(onClick = onInfo)
+                if (!active) {
+                    Spacer(Modifier.width(6.dp))
+                    Button(
+                        onClick = onStart,
+                        modifier = Modifier
+                            .height(34.dp)
+                            .rgbField(ThemeField.PRIMARY, RgbPart.BACKGROUND),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                            containerColor = colors.primary,
+                            contentColor = colors.onPrimary
+                        ),
+                        border = BorderStroke(1.dp, colors.primaryBorder)
+                    ) {
+                        Text("Starten", maxLines = 1, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
             }
             if (active) {
                 Text(
@@ -1190,20 +1214,6 @@ private fun RgbModeCard(
                     )
                 ) {
                     Text("RGB beenden & Einstellungen speichern", maxLines = 1, fontWeight = FontWeight.Bold)
-                }
-            } else {
-                Button(
-                    onClick = onStart,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .rgbField(ThemeField.NEUTRAL, RgbPart.BACKGROUND),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                        containerColor = neutralBg,
-                        contentColor = neutralText
-                    )
-                ) {
-                    Text("RGB-Modus starten", maxLines = 1)
                 }
             }
         }
@@ -1326,7 +1336,7 @@ private fun SettingsDialogFrame(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Fertig") }
+            PrimaryDialogButton(text = "Fertig", onClick = onDismiss)
         }
     )
 }
@@ -1382,6 +1392,7 @@ private fun CompactSwitchRow(
             modifier = Modifier.weight(1f)
         )
         Switch(
+            colors = primarySwitchColors(),
             checked = checked,
             enabled = enabled,
             onCheckedChange = onCheckedChange
@@ -1446,7 +1457,7 @@ private fun CarsDialog(
                         .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Checkbox(checked = isSelected, onCheckedChange = { onToggleCarDevice(device) })
+                    Checkbox(colors = primaryCheckboxColors(), checked = isSelected, onCheckedChange = { onToggleCarDevice(device) })
                     Text(
                         text = device.name,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
@@ -1565,5 +1576,49 @@ private fun PermissionStepRow(
                 fontWeight = FontWeight.Bold
             )
         }
+    }
+}
+
+/** Toggles in the option dialogs use the "Primär" palette so they are clearly visible. */
+@Composable
+private fun primarySwitchColors() = slowSoleColors.let { c ->
+    SwitchDefaults.colors(
+        checkedThumbColor = c.onPrimary,
+        checkedTrackColor = c.primary,
+        checkedBorderColor = c.primaryBorder,
+        checkedIconColor = c.primary,
+        uncheckedThumbColor = c.primaryBorder,
+        uncheckedTrackColor = c.surface,
+        uncheckedBorderColor = c.primaryBorder,
+        disabledCheckedThumbColor = c.onPrimary.copy(alpha = 0.5f),
+        disabledCheckedTrackColor = c.primary.copy(alpha = 0.35f),
+        disabledUncheckedThumbColor = c.primaryBorder.copy(alpha = 0.35f),
+        disabledUncheckedTrackColor = c.surface,
+        disabledUncheckedBorderColor = c.primaryBorder.copy(alpha = 0.35f)
+    )
+}
+
+@Composable
+private fun primaryCheckboxColors() = slowSoleColors.let { c ->
+    CheckboxDefaults.colors(
+        checkedColor = c.primary,
+        uncheckedColor = c.primaryBorder,
+        checkmarkColor = c.onPrimary
+    )
+}
+
+/** "Fertig" / "Schließen" in dialogs: filled button in the "Primär" palette. */
+@Composable
+private fun PrimaryDialogButton(text: String, onClick: () -> Unit) {
+    val c = slowSoleColors
+    Button(
+        onClick = onClick,
+        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+            containerColor = c.primary,
+            contentColor = c.onPrimary
+        ),
+        border = BorderStroke(1.dp, c.primaryBorder)
+    ) {
+        Text(text, fontWeight = FontWeight.Bold)
     }
 }
