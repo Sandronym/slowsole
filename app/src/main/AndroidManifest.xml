@@ -105,6 +105,18 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- Always-On Tempo-Anzeige auf dem Sperrbildschirm (nur während Fahrt/Demo) -->
+        <activity
+            android:name=".overlay.LockScreenSpeedActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:noHistory="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:taskAffinity="com.slowsole.app.lockscreen"
+            android:theme="@style/Theme.SlowSole" />
+
         <!-- Automatic start/stop when paired car Bluetooth connects or disconnects -->
         <receiver
             android:name=".service.BluetoothReceiver"

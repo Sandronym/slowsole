@@ -1,7 +1,11 @@
 package com.slowsole.app.overlay
 
 import android.animation.ValueAnimator
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -13,6 +17,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import android.text.TextUtils
 import android.util.TypedValue
@@ -23,24 +28,30 @@ import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import com.slowsole.app.domain.model.WarningEvaluation
 import com.slowsole.app.domain.model.WarningLevel
 import com.slowsole.app.ui.theme.SignPalette
 import com.slowsole.app.ui.theme.hslToArgb
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.roundToInt
 
 /** Display mode computed purely from state so it can be unit-tested on the JVM. */
 enum class OverlayDisplayMode {
     HIDDEN,
-    DIMMED_ALWAYS_ON,
     ACTIVE_WARNING
 }
 
+/**
+ * Over other (unlocked) apps the overlay is ONLY shown during an active warning.
+ * The dimmed always-on sign lives on the lock screen instead (see [LockScreenSpeedActivity]).
+ */
 internal fun resolveOverlayDisplayMode(
     enabled: Boolean,
     canDrawOverlays: Boolean,
     isAppVisible: Boolean,
-    alwaysOnDimmed: Boolean,
     level: WarningLevel,
     isTemporarilyDismissed: Boolean,
     shouldTriggerAlert: Boolean
@@ -49,21 +60,51 @@ internal fun resolveOverlayDisplayMode(
         return OverlayDisplayMode.HIDDEN
     }
     val hasActiveWarning = level != WarningLevel.NONE
-    if (hasActiveWarning && (!isTemporarilyDismissed || shouldTriggerAlert)) {
-        return OverlayDisplayMode.ACTIVE_WARNING
-    }
-    return if (alwaysOnDimmed) {
-        OverlayDisplayMode.DIMMED_ALWAYS_ON
+    return if (hasActiveWarning && (!isTemporarilyDismissed || shouldTriggerAlert)) {
+        OverlayDisplayMode.ACTIVE_WARNING
     } else {
         OverlayDisplayMode.HIDDEN
     }
 }
 
 /**
+ * Decides whether the lock-screen always-on view should be (re)launched.
+ * - Screen just turned off (user locked the phone) -> show dimmed sign, unless the user switched it off.
+ * - New warning while the phone is locked -> always wake up and show it in full color.
+ */
+internal fun shouldLaunchLockScreenView(
+    alwaysOnEnabled: Boolean,
+    sessionActive: Boolean,
+    lockViewShowing: Boolean,
+    userDismissed: Boolean,
+    deviceLocked: Boolean,
+    screenJustTurnedOff: Boolean,
+    newWarningTriggered: Boolean
+): Boolean {
+    if (!alwaysOnEnabled || !sessionActive || lockViewShowing) return false
+    if (newWarningTriggered) return deviceLocked
+    return screenJustTurnedOff && !userDismissed
+}
+
+/** Snapshot rendered by the lock-screen always-on view. */
+data class LockScreenSpeedState(
+    val active: Boolean = false,
+    val speedKmh: Int = 0,
+    val speedLimitKmh: Int? = null,
+    val level: WarningLevel = WarningLevel.NONE,
+    val overspeedPercent: Int = 0,
+    val radarDistanceMeters: Int? = null,
+    val signBackground: Int = Color.BLACK,
+    val signBorder: Int = Color.RED,
+    val signText: Int = Color.WHITE
+)
+
+/**
  * Square floating speed-limit & warning overlay shown over OTHER apps (e.g. Google Maps / Spotify).
  * - Never shown while SlowSole itself is open/visible on screen (the Cockpit displays the alert instead).
- * - Optional Always-On mode: stays very dimmed showing the current speed limit sign and speed,
- *   letting touches pass through to the navigation app underneath.
+ * - Over unlocked apps it appears ONLY during an active warning.
+ * - Optional Always-On (lock screen): while the phone is locked during a drive, a black, dimmed
+ *   lock-screen view shows sign + speed; warnings light it up in full color (see [LockScreenSpeedActivity]).
  * - During an active warning (Stage 1 overspeed or Stage 2 radar alert): lights up at full brightness
  *   with a classic red-bordered white speed sign (black digits) and animated radiating glow rings.
  */
@@ -147,6 +188,10 @@ class WarningOverlayManager(private val context: Context) {
 
     fun canDrawOverlays(): Boolean = Settings.canDrawOverlays(context)
 
+    /**
+     * @param alwaysOnDimmed enables the lock-screen always-on view (dimmed sign + speed while the
+     *   phone is locked during a drive). It does NOT affect the overlay over unlocked apps.
+     */
     fun update(
         evaluation: WarningEvaluation,
         enabled: Boolean,
@@ -159,7 +204,8 @@ class WarningOverlayManager(private val context: Context) {
             if (evaluation.shouldTriggerAlert) {
                 dismissedUntilMs = 0L
             }
-            renderState(evaluation, enabled, alwaysOnDimmed)
+            renderState(evaluation, enabled)
+            updateLockScreen(evaluation, alwaysOnDimmed)
         }
     }
 
@@ -168,6 +214,7 @@ class WarningOverlayManager(private val context: Context) {
             lastEnabled = enabled
             lastAlwaysOnDimmed = alwaysOnDimmed
             renderFromLastState()
+            if (!alwaysOnDimmed) stopLockScreenSession()
         }
     }
 
@@ -175,18 +222,122 @@ class WarningOverlayManager(private val context: Context) {
         mainHandler.post {
             lastEvaluation = null
             hideInternal()
+            stopLockScreenSession()
         }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Lock-screen Always-On view
+    // ---------------------------------------------------------------------------------------------
+
+    private val keyguardManager = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+    private val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+
+    private val _lockScreenState = MutableStateFlow(LockScreenSpeedState())
+    val lockScreenState: StateFlow<LockScreenSpeedState> = _lockScreenState.asStateFlow()
+
+    @Volatile
+    private var lockViewShowing: Boolean = false
+    private var lockViewDismissedByUser: Boolean = false
+    private var screenReceiverRegistered = false
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> mainHandler.post { maybeLaunchLockView(screenJustTurnedOff = true) }
+                // Phone unlocked: hand over to the normal overlay; next lock shows the dimmed view again.
+                Intent.ACTION_USER_PRESENT -> mainHandler.post {
+                    lockViewDismissedByUser = false
+                    LockScreenSpeedActivity.finishIfShowing()
+                }
+            }
+        }
+    }
+
+    /** Called by [LockScreenSpeedActivity] on start/stop. */
+    internal fun onLockViewVisibilityChanged(showing: Boolean, userTurnedOff: Boolean) {
+        mainHandler.post {
+            lockViewShowing = showing
+            if (userTurnedOff) lockViewDismissedByUser = true
+        }
+    }
+
+    private fun updateLockScreen(evaluation: WarningEvaluation, alwaysOnEnabled: Boolean) {
+        if (!alwaysOnEnabled) {
+            stopLockScreenSession()
+            return
+        }
+        ensureScreenReceiver()
+        _lockScreenState.value = LockScreenSpeedState(
+            active = true,
+            speedKmh = evaluation.currentSpeedKmh.roundToInt(),
+            speedLimitKmh = evaluation.speedLimitKmh,
+            level = evaluation.level,
+            overspeedPercent = evaluation.overspeedPercent.roundToInt(),
+            radarDistanceMeters = evaluation.nearestRadar?.distanceMeters?.roundToInt(),
+            signBackground = signBgInt,
+            signBorder = signBorderInt,
+            signText = signTextInt
+        )
+        if (evaluation.shouldTriggerAlert) {
+            maybeLaunchLockView(newWarningTriggered = true)
+        }
+    }
+
+    private fun maybeLaunchLockView(
+        screenJustTurnedOff: Boolean = false,
+        newWarningTriggered: Boolean = false
+    ) {
+        val launch = shouldLaunchLockScreenView(
+            alwaysOnEnabled = lastAlwaysOnDimmed,
+            sessionActive = _lockScreenState.value.active,
+            lockViewShowing = lockViewShowing,
+            userDismissed = lockViewDismissedByUser,
+            deviceLocked = keyguardManager.isKeyguardLocked || !powerManager.isInteractive,
+            screenJustTurnedOff = screenJustTurnedOff,
+            newWarningTriggered = newWarningTriggered
+        )
+        if (!launch) return
+        // Background activity start is allowed because SlowSole holds the overlay permission.
+        runCatching {
+            context.startActivity(
+                Intent(context, LockScreenSpeedActivity::class.java).addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
+                )
+            )
+        }
+    }
+
+    private fun ensureScreenReceiver() {
+        if (screenReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        runCatching {
+            ContextCompat.registerReceiver(context, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            screenReceiverRegistered = true
+        }
+    }
+
+    private fun stopLockScreenSession() {
+        if (screenReceiverRegistered) {
+            runCatching { context.unregisterReceiver(screenReceiver) }
+            screenReceiverRegistered = false
+        }
+        lockViewDismissedByUser = false
+        _lockScreenState.value = LockScreenSpeedState(active = false)
+        LockScreenSpeedActivity.finishIfShowing()
     }
 
     private fun renderFromLastState() {
         val eval = lastEvaluation ?: return
-        renderState(eval, lastEnabled, lastAlwaysOnDimmed)
+        renderState(eval, lastEnabled)
     }
 
     private fun renderState(
         evaluation: WarningEvaluation,
-        enabled: Boolean,
-        alwaysOnDimmed: Boolean
+        enabled: Boolean
     ) {
         val now = System.currentTimeMillis()
         val isDismissed = now < dismissedUntilMs
@@ -194,7 +345,6 @@ class WarningOverlayManager(private val context: Context) {
             enabled = enabled,
             canDrawOverlays = canDrawOverlays(),
             isAppVisible = isAppVisible,
-            alwaysOnDimmed = alwaysOnDimmed,
             level = evaluation.level,
             isTemporarilyDismissed = isDismissed,
             shouldTriggerAlert = evaluation.shouldTriggerAlert
@@ -234,7 +384,7 @@ class WarningOverlayManager(private val context: Context) {
             }
         }
         card.background = cardBg
-        card.alpha = if (isActive) 1.0f else DIMMED_ALPHA
+        card.alpha = 1.0f
         card.elevation = if (isActive) dp(14).toFloat() else dp(2).toFloat()
 
         // Sign colors: bright classic red border + white background + black text during warning;
@@ -336,7 +486,7 @@ class WarningOverlayManager(private val context: Context) {
             setPadding(dp(10), dp(10), dp(10), dp(10))
             layoutParams = FrameLayout.LayoutParams(cardSize, cardSize, Gravity.CENTER)
             setOnClickListener {
-                // Only active warnings are touchable; tapping temporarily dims/hides for 8 s.
+                // Only active warnings are touchable; tapping hides the warning for 8 s.
                 dismissedUntilMs = System.currentTimeMillis() + 8_000L
                 renderFromLastState()
             }
@@ -574,6 +724,5 @@ class WarningOverlayManager(private val context: Context) {
         private const val CARD_SIZE_DP = 186
         private const val CARD_CORNER_DP = 30
         private const val SIGN_SIZE_DP = 102
-        private const val DIMMED_ALPHA = 0.28f
     }
 }

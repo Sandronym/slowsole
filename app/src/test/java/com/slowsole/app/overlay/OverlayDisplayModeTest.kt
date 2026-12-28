@@ -2,101 +2,89 @@ package com.slowsole.app.overlay
 
 import com.slowsole.app.domain.model.WarningLevel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OverlayDisplayModeTest {
 
+    private fun mode(
+        isAppVisible: Boolean = false,
+        level: WarningLevel = WarningLevel.NONE,
+        dismissed: Boolean = false,
+        trigger: Boolean = false
+    ) = resolveOverlayDisplayMode(
+        enabled = true,
+        canDrawOverlays = true,
+        isAppVisible = isAppVisible,
+        level = level,
+        isTemporarilyDismissed = dismissed,
+        shouldTriggerAlert = trigger
+    )
+
     @Test
     fun hidesOverlayWhileSlowSoleIsVisibleEvenDuringRadarAlert() {
-        val mode = resolveOverlayDisplayMode(
-            enabled = true,
-            canDrawOverlays = true,
-            isAppVisible = true,
-            alwaysOnDimmed = true,
-            level = WarningLevel.RADAR_ALERT,
-            isTemporarilyDismissed = false,
-            shouldTriggerAlert = true
-        )
-        assertEquals(OverlayDisplayMode.HIDDEN, mode)
+        assertEquals(OverlayDisplayMode.HIDDEN, mode(isAppVisible = true, level = WarningLevel.RADAR_ALERT, trigger = true))
     }
 
     @Test
-    fun showsDimmedSignWhenAlwaysOnEnabledAndSpeedBelowThreshold() {
-        val mode = resolveOverlayDisplayMode(
-            enabled = true,
-            canDrawOverlays = true,
-            isAppVisible = false,
-            alwaysOnDimmed = true,
-            level = WarningLevel.NONE,
-            isTemporarilyDismissed = false,
-            shouldTriggerAlert = false
-        )
-        assertEquals(OverlayDisplayMode.DIMMED_ALWAYS_ON, mode)
-    }
-
-    @Test
-    fun hidesWhenAlwaysOnDisabledAndSpeedBelowThreshold() {
-        val mode = resolveOverlayDisplayMode(
-            enabled = true,
-            canDrawOverlays = true,
-            isAppVisible = false,
-            alwaysOnDimmed = false,
-            level = WarningLevel.NONE,
-            isTemporarilyDismissed = false,
-            shouldTriggerAlert = false
-        )
-        assertEquals(OverlayDisplayMode.HIDDEN, mode)
+    fun noOverlayOverOtherAppsWhileBelowThreshold() {
+        assertEquals(OverlayDisplayMode.HIDDEN, mode(level = WarningLevel.NONE))
     }
 
     @Test
     fun showsActiveWarningOverOtherAppsOnOverspeedOrRadar() {
-        val general = resolveOverlayDisplayMode(
-            enabled = true,
-            canDrawOverlays = true,
-            isAppVisible = false,
-            alwaysOnDimmed = true,
-            level = WarningLevel.GENERAL_OVERSPEED,
-            isTemporarilyDismissed = false,
-            shouldTriggerAlert = false
-        )
-        val radar = resolveOverlayDisplayMode(
-            enabled = true,
-            canDrawOverlays = true,
-            isAppVisible = false,
-            alwaysOnDimmed = false,
-            level = WarningLevel.RADAR_ALERT,
-            isTemporarilyDismissed = false,
-            shouldTriggerAlert = false
-        )
-        assertEquals(OverlayDisplayMode.ACTIVE_WARNING, general)
-        assertEquals(OverlayDisplayMode.ACTIVE_WARNING, radar)
+        assertEquals(OverlayDisplayMode.ACTIVE_WARNING, mode(level = WarningLevel.GENERAL_OVERSPEED))
+        assertEquals(OverlayDisplayMode.ACTIVE_WARNING, mode(level = WarningLevel.RADAR_ALERT))
     }
 
     @Test
-    fun fallsBackToDimmedWhenWarningDismissedAndAlwaysOnEnabled() {
-        val mode = resolveOverlayDisplayMode(
-            enabled = true,
-            canDrawOverlays = true,
-            isAppVisible = false,
-            alwaysOnDimmed = true,
-            level = WarningLevel.RADAR_ALERT,
-            isTemporarilyDismissed = true,
-            shouldTriggerAlert = false
-        )
-        assertEquals(OverlayDisplayMode.DIMMED_ALWAYS_ON, mode)
+    fun dismissedWarningHidesCompletely() {
+        assertEquals(OverlayDisplayMode.HIDDEN, mode(level = WarningLevel.RADAR_ALERT, dismissed = true))
     }
 
     @Test
     fun retriggersActiveWarningEvenWhenPreviouslyDismissed() {
-        val mode = resolveOverlayDisplayMode(
-            enabled = true,
-            canDrawOverlays = true,
-            isAppVisible = false,
-            alwaysOnDimmed = true,
-            level = WarningLevel.RADAR_ALERT,
-            isTemporarilyDismissed = true,
-            shouldTriggerAlert = true
+        assertEquals(
+            OverlayDisplayMode.ACTIVE_WARNING,
+            mode(level = WarningLevel.RADAR_ALERT, dismissed = true, trigger = true)
         )
-        assertEquals(OverlayDisplayMode.ACTIVE_WARNING, mode)
+    }
+
+    private fun launch(
+        enabled: Boolean = true,
+        session: Boolean = true,
+        showing: Boolean = false,
+        dismissed: Boolean = false,
+        locked: Boolean = true,
+        screenOff: Boolean = false,
+        warning: Boolean = false
+    ) = shouldLaunchLockScreenView(enabled, session, showing, dismissed, locked, screenOff, warning)
+
+    @Test
+    fun lockingThePhoneShowsDimmedLockScreenView() {
+        assertTrue(launch(screenOff = true))
+    }
+
+    @Test
+    fun lockScreenViewStaysOffAfterUserTurnedItOff() {
+        assertFalse(launch(screenOff = true, dismissed = true))
+    }
+
+    @Test
+    fun warningWakesLockedPhoneEvenAfterUserTurnedItOff() {
+        assertTrue(launch(warning = true, dismissed = true))
+    }
+
+    @Test
+    fun warningOnUnlockedPhoneUsesOverlayInsteadOfLockScreenView() {
+        assertFalse(launch(warning = true, locked = false))
+    }
+
+    @Test
+    fun nothingWhenAlwaysOnDisabledOrNoDriveOrAlreadyShowing() {
+        assertFalse(launch(enabled = false, screenOff = true))
+        assertFalse(launch(session = false, screenOff = true))
+        assertFalse(launch(showing = true, warning = true))
     }
 }

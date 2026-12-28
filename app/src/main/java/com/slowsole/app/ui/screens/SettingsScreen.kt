@@ -606,7 +606,8 @@ private fun SettingsScreenContent(
                 "Warn-Schwellwerte & Kanäle",
                 "Stufe 1: allgemeine Überschreitung über dem Tempolimit. Stufe 2: Radarwarnung innerhalb des Warnabstands und Überschreitung über dem Radar-Schwellwert. " +
                     "Bleibst du innerhalb von ≤ 5 % am Limit, bleibt SlowSole in der Radarzone ruhig. " +
-                    "Über anderen Apps erscheint das Schild quadratisch (optional immer gedimmt) und leuchtet bei Überschreitung rot/weiß/schwarz mit ausstrahlendem Effekt. " +
+                    "Über anderen Apps erscheint das quadratische Schild nur bei einer Warnung (rot/weiß/schwarz mit ausstrahlendem Effekt). " +
+                    "Always-On: Ist das Handy während der Fahrt gesperrt, zeigt der Sperrbildschirm Schild und Tempo stark gedimmt; bei Warnung voll farbig. Antippen oder Ein/Aus-Taste schaltet es bis zur nächsten Warnung ab. " +
                     "Solange SlowSole selbst offen sichtbar ist, wird kein Fenster darüber gelegt – stattdessen warnt direkt das Cockpit."
             ),
             onDismiss = { activeDialog = null },
@@ -640,9 +641,8 @@ private fun SettingsScreenContent(
                 onCheckedChange = onSetEnableOverlay
             )
             CompactSwitchRow(
-                title = "Schild immer gedimmt anzeigen (Always-On)",
+                title = "Always-On am Sperrbildschirm (gedimmtes Schild)",
                 checked = settings.alwaysOnDimmedSignOverlay,
-                enabled = settings.enableOverlay,
                 onCheckedChange = onSetAlwaysOnDimmedSignOverlay
             )
             CompactSwitchRow(
