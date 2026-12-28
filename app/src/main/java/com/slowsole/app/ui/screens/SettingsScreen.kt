@@ -112,6 +112,7 @@ fun SettingsScreen(
     onSetRadarThreshold: (Double) -> Unit,
     onSetRadarDistance: (Double) -> Unit,
     onSetEnableOverlay: (Boolean) -> Unit,
+    onSetAlwaysOnDimmedSignOverlay: (Boolean) -> Unit,
     onSetEnableVibration: (Boolean) -> Unit,
     onSetEnableSound: (Boolean) -> Unit,
     onSetStage1Sound: (String) -> Unit,
@@ -162,6 +163,7 @@ fun SettingsScreen(
             onSetRadarThreshold = onSetRadarThreshold,
             onSetRadarDistance = onSetRadarDistance,
             onSetEnableOverlay = onSetEnableOverlay,
+            onSetAlwaysOnDimmedSignOverlay = onSetAlwaysOnDimmedSignOverlay,
             onSetEnableVibration = onSetEnableVibration,
             onSetEnableSound = onSetEnableSound,
             onSetStage1Sound = onSetStage1Sound,
@@ -199,6 +201,7 @@ private fun SettingsScreenContent(
     onSetRadarThreshold: (Double) -> Unit,
     onSetRadarDistance: (Double) -> Unit,
     onSetEnableOverlay: (Boolean) -> Unit,
+    onSetAlwaysOnDimmedSignOverlay: (Boolean) -> Unit,
     onSetEnableVibration: (Boolean) -> Unit,
     onSetEnableSound: (Boolean) -> Unit,
     onSetStage1Sound: (String) -> Unit,
@@ -603,7 +606,8 @@ private fun SettingsScreenContent(
                 "Warn-Schwellwerte & Kanäle",
                 "Stufe 1: allgemeine Überschreitung über dem Tempolimit. Stufe 2: Radarwarnung innerhalb des Warnabstands und Überschreitung über dem Radar-Schwellwert. " +
                     "Bleibst du innerhalb von ≤ 5 % am Limit, bleibt SlowSole in der Radarzone ruhig. " +
-                    "Overlay ist im Normalbetrieb komplett unsichtbar und erscheint nur während einer Warnung."
+                    "Über anderen Apps erscheint das Schild quadratisch (optional immer gedimmt) und leuchtet bei Überschreitung rot/weiß/schwarz mit ausstrahlendem Effekt. " +
+                    "Solange SlowSole selbst offen sichtbar ist, wird kein Fenster darüber gelegt – stattdessen warnt direkt das Cockpit."
             ),
             onDismiss = { activeDialog = null },
             onInfo = { infoDialog = it }
@@ -631,9 +635,15 @@ private fun SettingsScreenContent(
             )
             HorizontalDivider(color = colors.surfaceBorder.copy(alpha = 0.4f))
             CompactSwitchRow(
-                title = "Blinkendes Warn-Overlay",
+                title = "Warn-Overlay über anderen Apps",
                 checked = settings.enableOverlay,
                 onCheckedChange = onSetEnableOverlay
+            )
+            CompactSwitchRow(
+                title = "Schild immer gedimmt anzeigen (Always-On)",
+                checked = settings.alwaysOnDimmedSignOverlay,
+                enabled = settings.enableOverlay,
+                onCheckedChange = onSetAlwaysOnDimmedSignOverlay
             )
             CompactSwitchRow(
                 title = "Vibration",
@@ -1348,15 +1358,26 @@ private fun CompactSliderSetting(
 private fun CompactSwitchRow(
     title: String,
     checked: Boolean,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val colors = slowSoleColors
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Text(
+            text = title,
+            fontWeight = FontWeight.SemiBold,
+            color = if (enabled) Color.Unspecified else colors.onNeutral.copy(alpha = 0.55f),
+            modifier = Modifier.weight(1f)
+        )
+        Switch(
+            checked = checked,
+            enabled = enabled,
+            onCheckedChange = onCheckedChange
+        )
     }
 }
 

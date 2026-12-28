@@ -115,6 +115,12 @@ class TestTrackSimulator(
     fun updateSettings(settings: UserSettings) {
         latestSettings = settings
         overlayManager.updateSignPalette(settings.themePalettes?.sign ?: com.slowsole.app.ui.theme.SignPalette.Default)
+        if (_state.value.useRealOverlayAndAlerts && _state.value.isRunning) {
+            overlayManager.updateSettings(
+                enabled = settings.enableOverlay,
+                alwaysOnDimmed = settings.alwaysOnDimmedSignOverlay
+            )
+        }
     }
 
     fun start(settings: UserSettings) {
@@ -296,7 +302,11 @@ class TestTrackSimulator(
         )
 
         if (current.useRealOverlayAndAlerts) {
-            overlayManager.update(evaluation, enabled = latestSettings.enableOverlay)
+            overlayManager.update(
+                evaluation = evaluation,
+                enabled = latestSettings.enableOverlay,
+                alwaysOnDimmed = latestSettings.alwaysOnDimmedSignOverlay
+            )
             if (evaluation.shouldTriggerAlert) {
                 if (latestSettings.enableVibration) {
                     vibrator.vibrateFor(evaluation.level)

@@ -162,7 +162,11 @@ fun DemoScreen(
                             color = colors.onSurface.copy(alpha = 0.72f)
                         )
                     }
-                    SpeedLimitSignBadge(limitKmh = demoState.currentSpeedLimitKmh, sizeDp = 64)
+                    SpeedLimitSignBadge(
+                        limitKmh = demoState.currentSpeedLimitKmh,
+                        sizeDp = 64,
+                        warningLevel = demoState.warningLevel
+                    )
                 }
 
                 Spacer(Modifier.height(10.dp))

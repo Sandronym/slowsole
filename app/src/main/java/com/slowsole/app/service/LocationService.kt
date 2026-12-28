@@ -113,6 +113,10 @@ class LocationService : Service() {
                 app.overlayManager.updateSignPalette(
                     settings.themePalettes?.sign ?: com.slowsole.app.ui.theme.SignPalette.Default
                 )
+                app.overlayManager.updateSettings(
+                    enabled = settings.enableOverlay,
+                    alwaysOnDimmed = settings.alwaysOnDimmedSignOverlay
+                )
                 app.voiceController.updateRuntimeSettings(
                     outputMode = settings.audioOutputMode,
                     defaultRadarType = settings.defaultReportedRadarType
@@ -292,8 +296,12 @@ class LocationService : Service() {
             nowMs = point.timestampMs
         )
 
-        // Floating Overlay (completely invisible when WarningLevel.NONE)
-        app.overlayManager.update(evaluation, enabled = settings.enableOverlay)
+        // Floating square overlay over other apps (suppressed while SlowSole is open)
+        app.overlayManager.update(
+            evaluation = evaluation,
+            enabled = settings.enableOverlay,
+            alwaysOnDimmed = settings.alwaysOnDimmedSignOverlay
+        )
 
         // Audio & Vibration on trigger
         if (evaluation.shouldTriggerAlert) {

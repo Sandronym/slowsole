@@ -44,6 +44,7 @@ data class UserSettings(
     val radarThresholdPercent: Double = 5.0,
     val radarDistanceMeters: Double = 500.0,
     val enableOverlay: Boolean = true,
+    val alwaysOnDimmedSignOverlay: Boolean = true,
     val enableVibration: Boolean = true,
     val enableSound: Boolean = true,
     val stage1SoundId: String = "soft_tick",
@@ -83,6 +84,7 @@ class SettingsRepository(private val context: Context) {
             radarThresholdPercent = prefs[KEY_RADAR_THRESHOLD_PCT] ?: 5.0,
             radarDistanceMeters = prefs[KEY_RADAR_DISTANCE_M] ?: 500.0,
             enableOverlay = prefs[KEY_ENABLE_OVERLAY] ?: true,
+            alwaysOnDimmedSignOverlay = prefs[KEY_ALWAYS_ON_DIMMED_OVERLAY] ?: true,
             enableVibration = prefs[KEY_ENABLE_VIBRATION] ?: true,
             enableSound = prefs[KEY_ENABLE_SOUND] ?: true,
             stage1SoundId = prefs[KEY_STAGE1_SOUND_ID] ?: "soft_tick",
@@ -153,6 +155,8 @@ class SettingsRepository(private val context: Context) {
         update { it[KEY_RADAR_DISTANCE_M] = value.coerceIn(150.0, 2_000.0) }
 
     suspend fun setEnableOverlay(enabled: Boolean) = update { it[KEY_ENABLE_OVERLAY] = enabled }
+    suspend fun setAlwaysOnDimmedSignOverlay(enabled: Boolean) =
+        update { it[KEY_ALWAYS_ON_DIMMED_OVERLAY] = enabled }
     suspend fun setEnableVibration(enabled: Boolean) = update { it[KEY_ENABLE_VIBRATION] = enabled }
     suspend fun setEnableSound(enabled: Boolean) = update { it[KEY_ENABLE_SOUND] = enabled }
     suspend fun setStage1SoundId(id: String) = update { it[KEY_STAGE1_SOUND_ID] = id }
@@ -183,6 +187,7 @@ class SettingsRepository(private val context: Context) {
         private val KEY_RADAR_THRESHOLD_PCT = doublePreferencesKey("radar_threshold_pct")
         private val KEY_RADAR_DISTANCE_M = doublePreferencesKey("radar_distance_m")
         private val KEY_ENABLE_OVERLAY = booleanPreferencesKey("enable_overlay")
+        private val KEY_ALWAYS_ON_DIMMED_OVERLAY = booleanPreferencesKey("always_on_dimmed_overlay")
         private val KEY_ENABLE_VIBRATION = booleanPreferencesKey("enable_vibration")
         private val KEY_ENABLE_SOUND = booleanPreferencesKey("enable_sound")
         private val KEY_STAGE1_SOUND_ID = stringPreferencesKey("stage1_sound_id")

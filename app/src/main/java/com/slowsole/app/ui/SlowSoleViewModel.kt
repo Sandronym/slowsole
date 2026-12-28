@@ -249,6 +249,8 @@ class SlowSoleViewModel(application: Application) : AndroidViewModel(application
     fun setRadarThreshold(pct: Double) = viewModelScope.launch { app.settingsRepository.setRadarThresholdPercent(pct) }
     fun setRadarDistance(meters: Double) = viewModelScope.launch { app.settingsRepository.setRadarDistanceMeters(meters) }
     fun setEnableOverlay(enabled: Boolean) = viewModelScope.launch { app.settingsRepository.setEnableOverlay(enabled) }
+    fun setAlwaysOnDimmedSignOverlay(enabled: Boolean) =
+        viewModelScope.launch { app.settingsRepository.setAlwaysOnDimmedSignOverlay(enabled) }
     fun setEnableVibration(enabled: Boolean) = viewModelScope.launch { app.settingsRepository.setEnableVibration(enabled) }
     fun setEnableSound(enabled: Boolean) = viewModelScope.launch { app.settingsRepository.setEnableSound(enabled) }
     fun setStage1Sound(id: String) = viewModelScope.launch { app.settingsRepository.setStage1SoundId(id) }

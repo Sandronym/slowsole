@@ -82,9 +82,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        (application as SlowSoleApplication).overlayManager.setAppVisible(true)
+    }
+
     override fun onResume() {
         super.onResume()
         viewModel.refreshPermissionsAndBluetooth()
+    }
+
+    override fun onStop() {
+        (application as SlowSoleApplication).overlayManager.setAppVisible(false)
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -230,6 +240,7 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
                         when (visibleTabs.getOrNull(page)) {
                             SlowSoleTab.COCKPIT -> DashboardScreen(
                                 drivingState = drivingState,
+                                demoState = demoState,
                                 settings = settings,
                                 permissions = permissions,
                                 voiceState = voiceState,
@@ -291,6 +302,7 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
                                 onSetRadarThreshold = { viewModel.setRadarThreshold(it) },
                                 onSetRadarDistance = { viewModel.setRadarDistance(it) },
                                 onSetEnableOverlay = { viewModel.setEnableOverlay(it) },
+                                onSetAlwaysOnDimmedSignOverlay = { viewModel.setAlwaysOnDimmedSignOverlay(it) },
                                 onSetEnableVibration = { viewModel.setEnableVibration(it) },
                                 onSetEnableSound = { viewModel.setEnableSound(it) },
                                 onSetStage1Sound = { viewModel.setStage1Sound(it) },
