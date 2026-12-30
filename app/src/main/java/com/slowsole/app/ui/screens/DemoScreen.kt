@@ -87,8 +87,6 @@ fun DemoScreen(
     onToggleAutopilot: (Boolean) -> Unit,
     onManualSpeedChange: (Float) -> Unit,
     onToggleRealAlerts: (Boolean) -> Unit,
-    onStartDemoVoiceStandby: () -> Unit,
-    onStopVoiceStandby: () -> Unit,
     onTriggerDemoMicOnce: () -> Unit,
     onSubmitTextCommand: (String) -> Unit
 ) {
@@ -96,7 +94,7 @@ fun DemoScreen(
     RegisterRgbScroll(scroll)
     val colors = slowSoleColors
     var commandText by rememberSaveable {
-        mutableStateOf("Hey Radar mobiler Blitzer vor 100 m ich bin gerade daran vorbeigefahren für 100 km/h")
+        mutableStateOf("Neuer Blitzer vor 100 m für 100 km/h")
     }
 
     Column(
@@ -445,7 +443,7 @@ fun DemoScreen(
                     modifier = Modifier.rgbField(ThemeField.SURFACE, RgbPart.TEXT)
                 )
                 Text(
-                    text = "„Hey Radar“ testen – danach „-300 m“ tippen und erneut vorbeifahren. (${demoState.userAddedRadarCount} hinzugefügt)",
+                    text = "Sprach- & Google/Gemini-Befehle testen – danach „-300 m“ tippen und erneut vorbeifahren. (${demoState.userAddedRadarCount} hinzugefügt)",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurface.copy(alpha = 0.72f)
                 )
@@ -454,35 +452,7 @@ fun DemoScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val standbyActive = voiceState.stage == VoiceStage.STANDBY_OFFLINE_WAKEWORD
                     val voiceButtonPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
-                    FilledTonalButton(
-                        onClick = { if (standbyActive) onStopVoiceStandby() else onStartDemoVoiceStandby() },
-                        modifier = Modifier
-                            .weight(1f)
-                            .rgbField(ThemeField.SECONDARY, RgbPart.BACKGROUND),
-                        contentPadding = voiceButtonPadding,
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = colors.secondary,
-                            contentColor = colors.onSecondary
-                        )
-                    ) {
-                        Icon(
-                            Icons.Default.Hearing,
-                            contentDescription = null,
-                            tint = colors.secondaryIcon,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .rgbField(ThemeField.SECONDARY, RgbPart.ICON)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            if (standbyActive) "Hey Radar aus" else "Hey Radar an",
-                            maxLines = 1,
-                            color = colors.onSecondary,
-                            modifier = Modifier.rgbField(ThemeField.SECONDARY, RgbPart.TEXT)
-                        )
-                    }
                     Button(
                         onClick = onTriggerDemoMicOnce,
                         modifier = Modifier
@@ -508,6 +478,24 @@ fun DemoScreen(
                             maxLines = 1,
                             color = colors.onPrimary,
                             modifier = Modifier.rgbField(ThemeField.PRIMARY, RgbPart.TEXT)
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = { onSubmitTextCommand("Lösche den letzten Blitzer") },
+                        modifier = Modifier
+                            .weight(1f)
+                            .rgbField(ThemeField.SECONDARY, RgbPart.BACKGROUND),
+                        contentPadding = voiceButtonPadding,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = colors.secondary,
+                            contentColor = colors.onSecondary
+                        )
+                    ) {
+                        Text(
+                            "Letzten löschen",
+                            maxLines = 1,
+                            color = colors.onSecondary,
+                            modifier = Modifier.rgbField(ThemeField.SECONDARY, RgbPart.TEXT)
                         )
                     }
                 }

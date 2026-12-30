@@ -91,11 +91,10 @@ import com.slowsole.app.ui.theme.rgbField
 import com.slowsole.app.ui.theme.slowSoleColors
 import com.slowsole.app.ui.util.PermissionAndSystemHelper
 import com.slowsole.app.ui.util.S24PermissionChecklist
-import com.slowsole.app.voice.VoskModelState
 import kotlin.math.roundToInt
 
 private enum class SettingsDialog {
-    DESIGN, AUTO, CARS, WARNINGS, AUDIO, VOICE, GEMINI, PERMISSIONS, BATTERY, OSM
+    DESIGN, AUTO, CARS, WARNINGS, AUDIO, GEMINI, PERMISSIONS, BATTERY, OSM
 }
 
 private data class InfoContent(val title: String, val text: String)
@@ -106,7 +105,6 @@ fun SettingsScreen(
     settings: UserSettings,
     permissions: S24PermissionChecklist,
     pairedDevices: List<CarBluetoothDevice>,
-    voskModelState: VoskModelState,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetAutoStartOnBluetooth: (Boolean) -> Unit,
     onToggleCarDevice: (CarBluetoothDevice) -> Unit,
@@ -123,10 +121,7 @@ fun SettingsScreen(
     onPreviewSound: (String) -> Unit,
     onSetAudioOutput: (AudioOutputMode) -> Unit,
     onTestAudioRouting: () -> Unit,
-    onSetVoiceStandby: (Boolean) -> Unit,
     onSetDefaultRadarType: (RadarType) -> Unit,
-    onDownloadVoskModel: () -> Unit,
-    onDeleteVoskModel: () -> Unit,
     onSetAutoFetchOsm: (Boolean) -> Unit,
     onSetAllowOsmSubmissions: (Boolean) -> Unit,
     onSetOsmSignature: (String) -> Unit,
@@ -157,7 +152,6 @@ fun SettingsScreen(
             settings = settings,
             permissions = permissions,
             pairedDevices = pairedDevices,
-            voskModelState = voskModelState,
             onSetThemeMode = onSetThemeMode,
             onSetAutoStartOnBluetooth = onSetAutoStartOnBluetooth,
             onToggleCarDevice = onToggleCarDevice,
@@ -174,10 +168,7 @@ fun SettingsScreen(
             onPreviewSound = onPreviewSound,
             onSetAudioOutput = onSetAudioOutput,
             onTestAudioRouting = onTestAudioRouting,
-            onSetVoiceStandby = onSetVoiceStandby,
             onSetDefaultRadarType = onSetDefaultRadarType,
-            onDownloadVoskModel = onDownloadVoskModel,
-            onDeleteVoskModel = onDeleteVoskModel,
             onSetAutoFetchOsm = onSetAutoFetchOsm,
             onSetAllowOsmSubmissions = onSetAllowOsmSubmissions,
             onSetOsmSignature = onSetOsmSignature,
@@ -195,7 +186,6 @@ private fun SettingsScreenContent(
     settings: UserSettings,
     permissions: S24PermissionChecklist,
     pairedDevices: List<CarBluetoothDevice>,
-    voskModelState: VoskModelState,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetAutoStartOnBluetooth: (Boolean) -> Unit,
     onToggleCarDevice: (CarBluetoothDevice) -> Unit,
@@ -212,10 +202,7 @@ private fun SettingsScreenContent(
     onPreviewSound: (String) -> Unit,
     onSetAudioOutput: (AudioOutputMode) -> Unit,
     onTestAudioRouting: () -> Unit,
-    onSetVoiceStandby: (Boolean) -> Unit,
     onSetDefaultRadarType: (RadarType) -> Unit,
-    onDownloadVoskModel: () -> Unit,
-    onDeleteVoskModel: () -> Unit,
     onSetAutoFetchOsm: (Boolean) -> Unit,
     onSetAllowOsmSubmissions: (Boolean) -> Unit,
     onSetOsmSignature: (String) -> Unit,
@@ -329,29 +316,15 @@ private fun SettingsScreenContent(
         )
         SettingsTile(
             modifier = Modifier.fillMaxWidth(),
-            icon = Icons.Default.Mic,
-            title = "Spracheingabe",
-            subtitle = if (settings.voiceStandbyEnabled) "„Hey Radar“ an" else "„Hey Radar“ aus",
-            onClick = { activeDialog = SettingsDialog.VOICE },
-            info = InfoContent(
-                "Spracheingabe „Hey Radar …“",
-                "Der sparsame Offline-Standby läuft nur während der Fahrt und lauscht lokal mit Vosk auf „Hey Radar“. " +
-                    "Erst danach wird der Satz aufgenommen, z. B. „Hey Radar, mobiler Blitzer vor 100 Metern, ich bin daran vorbeigefahren, für 100 km/h“. " +
-                    "Ohne Spracheingabe gilt der gewählte Standard-Typ. Das deutsche Offline-Modell ist ca. 46 MB groß."
-            ),
-            onInfo = { infoDialog = it }
-        )
-        SettingsTile(
-            modifier = Modifier.fillMaxWidth(),
             icon = Icons.Default.AutoAwesome,
-            title = "Gemini-Automatik",
-            subtitle = if (permissions.geminiAccessibilityEnabled) "Aktiv" else "Nicht aktiv",
+            title = "Google / Gemini & Sprache",
+            subtitle = if (permissions.geminiAccessibilityEnabled) "Gemini-Automatik aktiv" else "Einrichten · ${settings.defaultReportedRadarType.displayNameDe}",
             onClick = { activeDialog = SettingsDialog.GEMINI },
             info = InfoContent(
-                "Gemini-Automatik",
-                "Optionale Bedienungshilfe: SlowSole erkennt im Gemini-Fenster Sätze wie „Neuer Radar in 100 m für 100 km/h“ " +
-                    "oder „Neuer Blitzer vor 100 m für 100 km/h“ und meldet sie während einer laufenden Fahrt automatisch mit GPS-Position. " +
-                    "Es werden keine anderen Texte gespeichert oder gesendet. Bei APK-Installation ggf. zuerst in App-Info → ⋮ → „Eingeschränkte Einstellungen zulassen“ erlauben."
+                "Google / Gemini & Sprache",
+                "SlowSole lauscht nicht mehr dauerhaft selbst am Mikrofon (0 % Fehl-Auslösungen im Gespräch, 0 % Extra-Akku). " +
+                    "Stattdessen steuerst du Meldungen per „Hey Google“ / Gemini (z. B. „Neuer Blitzer vor 100 m für 100“ oder „Lösche den letzten Blitzer“), " +
+                    "per Samsung Bixby („Hey Blitzer“ → öffnet „Neuer Blitzer“), über Android-16-AppFunctions oder per Mikrofon-Taste im Cockpit."
             ),
             onInfo = { infoDialog = it }
         )
@@ -760,21 +733,19 @@ private fun SettingsScreenContent(
             }
         }
 
-        SettingsDialog.VOICE -> SettingsDialogFrame(
-            title = "Spracheingabe",
+        SettingsDialog.GEMINI -> SettingsDialogFrame(
+            title = "Google / Gemini & Sprache",
             info = InfoContent(
-                "Spracheingabe „Hey Radar …“",
-                "Im Auto oder Demo-Modus lauscht SlowSole offline auf „Hey Radar“. Nach dem Aktivierungswort folgt ein kurzer Ton und SlowSole nimmt den Satz auf. " +
-                    "Außerhalb des Autos ist die Spracheingabe komplett aus. Der Befehlsparser versteht mobile, feste und Ampel-Blitzer, Distanzen vor/zurück sowie Tempolimits."
+                "Offene Schnittstelle & Steuerung",
+                "SlowSole bietet eine offene Tool-Schnittstelle für Google/Gemini & Automationen:\n" +
+                    "• Android 16 AppFunctions: reportSpeedCamera & deleteRecentSpeedCameras\n" +
+                    "• Gemini-Automatik (sofort auf dem S24): erkennt „Neuer Blitzer …“, „Hey Blitzer …“, „Blitzer vor/in …“ und „Lösche den letzten / die letzten beiden Blitzer“ im Gemini-Fenster.\n" +
+                    "• Deep-Links: slowsole://report?type=mobile&distance=100&direction=behind&limit=100 und slowsole://delete?count=1\n" +
+                    "• Samsung Bixby: eigenes Aktivierungswort „Hey Blitzer“ einrichten und per Schnellbefehl die App „Neuer Blitzer“ starten."
             ),
             onDismiss = { activeDialog = null },
             onInfo = { infoDialog = it }
         ) {
-            CompactSwitchRow(
-                title = "„Hey Radar“-Standby während der Fahrt",
-                checked = settings.voiceStandbyEnabled,
-                onCheckedChange = onSetVoiceStandby
-            )
             Text("Standard-Typ ohne Ansage", fontWeight = FontWeight.SemiBold)
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -794,101 +765,15 @@ private fun SettingsScreenContent(
                 )
             }
             HorizontalDivider(color = colors.surfaceBorder.copy(alpha = 0.4f))
-            Text("Offline-Sprachmodell (Deutsch, ~46 MB)", fontWeight = FontWeight.SemiBold)
-            when (voskModelState) {
-                is VoskModelState.NotInstalled -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Noch nicht geladen",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onNeutral,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Button(
-                            onClick = onDownloadVoskModel,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Laden", maxLines = 1)
-                        }
-                    }
-                }
-
-                is VoskModelState.Downloading -> {
-                    Text(
-                        text = "Lädt: ${voskModelState.progressPercent} % (${String.format("%.1f", voskModelState.downloadedMb)} MB)",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    LinearProgressIndicator(
-                        progress = { voskModelState.progressPercent / 100f },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                is VoskModelState.Extracting -> {
-                    Text("Entpacke Sprachmodell…", style = MaterialTheme.typography.bodySmall)
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                }
-
-                is VoskModelState.Ready -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Installiert & einsatzbereit",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onNeutral,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedButton(
-                            onClick = onDeleteVoskModel,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Löschen", maxLines = 1)
-                        }
-                    }
-                }
-
-                is VoskModelState.Error -> {
-                    Text(
-                        text = "Fehler: ${voskModelState.message}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.alertText
-                    )
-                    Button(onClick = onDownloadVoskModel, modifier = Modifier.fillMaxWidth()) {
-                        Text("Erneut herunterladen")
-                    }
-                }
-            }
-        }
-
-        SettingsDialog.GEMINI -> SettingsDialogFrame(
-            title = "Gemini-Automatik",
-            info = InfoContent(
-                "Gemini-Automatik",
-                "SlowSole liest im Gemini-Fenster nur Sätze wie „Neuer Radar in 100 m für 100 km/h“ oder „Neuer Blitzer vor 100 m für 100 km/h“ und meldet sie während einer laufenden Fahrt automatisch. " +
-                    "Es werden keine anderen Texte gespeichert oder gesendet. Bei per APK installierter App ggf. zuerst in App-Info → ⋮ → „Eingeschränkte Einstellungen zulassen“ erlauben."
-            ),
-            onDismiss = { activeDialog = null },
-            onInfo = { infoDialog = it }
-        ) {
+            Text("Gemini-Automatik („Hey Google …“)", fontWeight = FontWeight.SemiBold)
             Text(
                 text = if (permissions.geminiAccessibilityEnabled) {
-                    "Aktiv. Ansagen im Gemini-Fenster werden automatisch erkannt – der Teilen-Button muss nicht gedrückt werden."
+                    "Aktiv. Sag einfach „Hey Google, neuer Blitzer vor 100 Metern für 100“ oder „Hey Google, lösche den letzten Blitzer“."
                 } else {
-                    "Inaktiv. Aktiviere SlowSole unter Android-Einstellungen → Bedienungshilfen (bzw. „Bildschirmleser“)."
+                    "Inaktiv. Aktiviere „SlowSole Gemini-Automatik“ unter Android-Einstellungen → Bedienungshilfen → Installierte Apps."
                 },
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (permissions.geminiAccessibilityEnabled) colors.onNeutral else MaterialTheme.colorScheme.onSurface
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onNeutral
             )
             Button(
                 onClick = { PermissionAndSystemHelper.openAccessibilitySettings(context) },
@@ -900,6 +785,12 @@ private fun SettingsScreenContent(
                     maxLines = 1
                 )
             }
+            HorizontalDivider(color = colors.surfaceBorder.copy(alpha = 0.4f))
+            Text(
+                text = "Offene Schnittstelle aktiv: Android 16 AppFunctions, Deep-Links (slowsole://report & delete) sowie „Neuer Blitzer“ für Bixby / Routinen.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onNeutral.copy(alpha = 0.8f)
+            )
         }
 
         SettingsDialog.PERMISSIONS -> SettingsDialogFrame(
@@ -911,7 +802,7 @@ private fun SettingsScreenContent(
                     "3. Geräte in der Nähe: Erkennt dein Autoradio.\n" +
                     "4. Über anderen Apps einblenden: Zeigt das Warnschild über Google Maps & Co.\n" +
                     "5. Benachrichtigungen: Dezente Statusanzeige während der Fahrt.\n" +
-                    "6. Mikrofon: Nur während der Fahrt für „Hey Radar“."
+                    "6. Mikrofon: Optional für direktes Einsprechen (Tipp-Taste / „Neuer Blitzer“)."
             ),
             onDismiss = { activeDialog = null },
             onInfo = { infoDialog = it }
@@ -993,8 +884,8 @@ private fun SettingsScreenContent(
                 onInfo = { infoDialog = it }
             )
             PermissionStepRow(
-                title = "Mikrofon („Hey Radar“)",
-                description = "Nur während der Fahrt aktiv – für „Hey Radar“.",
+                title = "Mikrofon (Einsprechen)",
+                description = "Optional – nur beim Tippen oder „Neuer Blitzer“ aktiv.",
                 granted = permissions.recordAudio,
                 actionLabel = "Erlauben",
                 onAction = { singlePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },

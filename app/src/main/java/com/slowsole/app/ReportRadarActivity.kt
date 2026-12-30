@@ -11,8 +11,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
-import com.slowsole.app.domain.voice.GermanRadarCommandParser
-import com.slowsole.app.service.LiveRadarReporter
+import com.slowsole.app.tools.SlowSoleRadarTools
 import com.slowsole.app.voice.VoiceStage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -21,12 +20,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Unsichtbarer Einstiegspunkt "Neuer Blitzer" für Gemini / Google Assistant / Teilen-Menü / Launcher-Kürzel.
+ * Unsichtbarer Einstiegspunkt "Neuer Blitzer" für Gemini / OK Google / Bixby / Teilen-Menü / Deep-Links.
  *
- * - Mit Text (Teilen, `slowsole://report?text=...` oder `?distance=200&limit=100&type=mobile`):
- *   wird sofort gemeldet.
- * - Ohne Text: Es ertönt der Bestätigungston, dann hört SlowSole auf den Satz
- *   (z. B. „Neuer Blitzer vor ca. 200 Metern für 100“).
+ * Unterstützt:
+ * - `slowsole://delete?count=1` (oder `count=2`): löscht die letzten eigenen Einträge
+ * - `slowsole://report?type=mobile&distance=100&direction=behind&limit=100`
+ * - `slowsole://report?text=...` oder Teilen-Menü (`ACTION_SEND`): meldet den Satz sofort
+ * - Ohne Parameter (z. B. „Hey Google, öffne Neuer Blitzer“ oder Bixby „Hey Blitzer“):
+ *   Start-Ton, danach direkte Sprachaufnahme für einen Satz (Melden oder Löschen).
  */
 class ReportRadarActivity : ComponentActivity() {
 
@@ -35,19 +36,53 @@ class ReportRadarActivity : ComponentActivity() {
         val app = application as SlowSoleApplication
 
         lifecycleScope.launch {
-            val settings = app.settingsRepository.settingsFlow.first()
-            val sharedText = extractText(intent)
-                ?: withContext(Dispatchers.IO) { readSharedFileText(intent) }
-            val text = sharedText?.let { pickCommandText(it) }
-            if (text != null) {
-                val parsed = GermanRadarCommandParser.parse(text, settings.defaultReportedRadarType)
-                val message = withContext(Dispatchers.IO) { LiveRadarReporter.report(app, parsed) }
-                app.alertAudioPlayer.speakGerman(message, settings.audioOutputMode)
-                Toast.makeText(this@ReportRadarActivity, message, Toast.LENGTH_LONG).show()
+            val data: Uri? = intent?.data
+
+            // 1) Explicit delete deep-link: slowsole://delete?count=1 or ?count=2
+            if (data?.scheme == "slowsole" && data.host.equals("delete", ignoreCase = true)) {
+                val count = data.getQueryParameter("count")?.toIntOrNull() ?: 1
+                val result = SlowSoleRadarTools.deleteRecentRadars(app, count = count, speakConfirmation = true)
+                Toast.makeText(this@ReportRadarActivity, result.messageDe, Toast.LENGTH_LONG).show()
                 finish()
                 return@launch
             }
 
+            // 2) Structured report deep-link: slowsole://report?type=...&distance=...&direction=...&limit=...
+            if (data?.scheme == "slowsole" && data.host.equals("report", ignoreCase = true)) {
+                val textParam = data.getQueryParameter("text")?.takeIf { it.isNotBlank() }
+                val distParam = data.getQueryParameter("distance")?.toIntOrNull()
+                val limitParam = data.getQueryParameter("limit")?.toIntOrNull()
+                val dirParam = data.getQueryParameter("direction")
+                val typeParam = data.getQueryParameter("type")
+                if (textParam != null || distParam != null || limitParam != null || dirParam != null || typeParam != null) {
+                    val result = SlowSoleRadarTools.reportRadar(
+                        app = app,
+                        radarTypeRaw = typeParam,
+                        distanceMeters = distParam,
+                        directionRaw = dirParam,
+                        speedLimitKmh = limitParam,
+                        commandText = textParam,
+                        speakConfirmation = true
+                    )
+                    Toast.makeText(this@ReportRadarActivity, result.messageDe, Toast.LENGTH_LONG).show()
+                    finish()
+                    return@launch
+                }
+            }
+
+            // 3) Shared text or search query (e.g. Share from Gemini or Google Assistant)
+            val sharedText = extractSharedText(intent)
+                ?: withContext(Dispatchers.IO) { readSharedFileText(intent) }
+            val text = sharedText?.let { pickCommandText(it) }
+            if (text != null) {
+                val result = SlowSoleRadarTools.executeNaturalCommand(app, text, speakConfirmation = true)
+                Toast.makeText(this@ReportRadarActivity, result.messageDe, Toast.LENGTH_LONG).show()
+                finish()
+                return@launch
+            }
+
+            // 4) Interactive one-shot voice capture ("Hey Google, öffne Neuer Blitzer" / Bixby "Hey Blitzer")
+            val settings = app.settingsRepository.settingsFlow.first()
             val micOk = ContextCompat.checkSelfPermission(
                 this@ReportRadarActivity, Manifest.permission.RECORD_AUDIO
             ) == PackageManager.PERMISSION_GRANTED
@@ -65,9 +100,11 @@ class ReportRadarActivity : ComponentActivity() {
             app.voiceController.triggerManualCommandListening(
                 outputMode = settings.audioOutputMode,
                 defaultRadarType = settings.defaultReportedRadarType
-            ) { parsed -> LiveRadarReporter.report(app, parsed) }
+            ) { parsed ->
+                SlowSoleRadarTools.executeParsedCommand(app, parsed, speakConfirmation = false).messageDe
+            }
 
-            // Fenster offen halten, bis der Satz verarbeitet ist (Mikrofon braucht Vordergrund), max. 30 s.
+            // Keep invisible foreground window open while speech recognition runs (max 30 s)
             var waited = 0L
             var started = false
             while (waited < 30_000L) {
@@ -79,39 +116,16 @@ class ReportRadarActivity : ComponentActivity() {
                 if (started && !busy) break
                 if (!started && waited > 4_000L) break
             }
-            delay(3_000L) // Quittung noch vorlesen lassen
+            delay(3_000L) // Let TTS confirmation finish cleanly
             finish()
         }
     }
 
-    private fun extractText(intent: Intent?): String? {
+    private fun extractSharedText(intent: Intent?): String? {
         intent ?: return null
         intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }?.let { return it }
         intent.getStringExtra(SearchManager.QUERY)?.takeIf { it.isNotBlank() }?.let { return it }
-        val data: Uri = intent.data ?: return null
-        data.getQueryParameter("text")?.takeIf { it.isNotBlank() }?.let { return it }
-
-        val distance = data.getQueryParameter("distance")?.toIntOrNull()
-        val limit = data.getQueryParameter("limit")?.toIntOrNull()
-        val direction = data.getQueryParameter("direction")
-        val type = data.getQueryParameter("type")
-        if (distance == null && limit == null && direction == null && type == null) return null
-
-        return buildString {
-            append(
-                when (type?.lowercase()) {
-                    "fixed", "fest" -> "fester Blitzer"
-                    "redlight", "ampel" -> "Ampelblitzer"
-                    else -> "mobiler Blitzer"
-                }
-            )
-            when {
-                distance != null && direction.equals("ahead", true) -> append(" in $distance Metern")
-                distance != null -> append(" vor $distance Metern")
-                else -> append(" hier")
-            }
-            if (limit != null) append(" für $limit km/h")
-        }
+        return null
     }
 
     /** Reads the first radar-relevant line out of shared Gemini text/markdown. */
@@ -119,7 +133,7 @@ class ReportRadarActivity : ComponentActivity() {
         val cleaned = raw.replace("\r\n", "\n").replace('`', ' ').trim()
         if (cleaned.isBlank()) return null
         val keyword = Regex(
-            """\b(?:blitzer|radar|ampel|stativ|anhänger|anhaenger|streckenradar|section)\b""",
+            """\b(?:blitzer\w*|radar\w*|ampel\w*|stativ\w*|anhänger\w*|anhaenger\w*|streckenradar\w*|section|lösch\w*|entfern\w*)\b""",
             RegexOption.IGNORE_CASE
         )
         val line = cleaned.lines()

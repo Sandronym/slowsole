@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Bluetooth (Android <= 11 legacy + Android 12+ S24) -->
     <uses-permission
@@ -12,10 +13,9 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
 
-    <!-- Foreground Services (Location + optional Microphone for Hey Radar while driving) -->
+    <!-- Foreground Service (Location only; voice/Gemini tools run on demand) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
     <!-- Floating Warning Overlay & Notifications -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -85,6 +85,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="slowsole" android:host="report" />
+                <data android:scheme="slowsole" android:host="delete" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -135,7 +136,35 @@
             android:name=".service.LocationService"
             android:enabled="true"
             android:exported="false"
-            android:foregroundServiceType="location|microphone" />
+            android:foregroundServiceType="location" />
+
+        <!-- Android 16 AppFunctions: offizielle Gemini / Google Assistant Tool-Call-Schnittstelle -->
+        <service
+            android:name=".tools.SlowSoleAppFunctionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_APP_FUNCTION_SERVICE"
+            tools:targetApi="36">
+            <property
+                android:name="android.app.appfunctions.schema"
+                android:value="app_functions_schema.xsd" />
+            <property
+                android:name="android.app.appfunctions.v2"
+                android:value="slowsole_app_functions.xml" />
+            <intent-filter>
+                <action android:name="android.app.appfunctions.AppFunctionService" />
+            </intent-filter>
+        </service>
+
+        <!-- Offene Broadcast-Schnittstelle für Bixby / Routinen / Tasker / Automationen -->
+        <receiver
+            android:name=".tools.RadarToolReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.slowsole.app.action.REPORT_RADAR" />
+                <action android:name="com.slowsole.app.action.DELETE_RADAR" />
+            </intent-filter>
+        </receiver>
 
         <!-- Optionale Bedienungshilfe: liest "Neuer Radar ..." im Gemini-Fenster und meldet automatisch -->
         <service

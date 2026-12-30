@@ -179,16 +179,15 @@ object GermanRadarCommandParser {
 
     fun isWakeWordPresent(transcript: String): Boolean {
         val norm = transcript.lowercase(Locale.GERMAN)
-        return Regex("""\b(?:hey|he|ey|ok|okay|hallo)?\s*(?:radar|rada|rader)\b""").containsMatchIn(norm)
+        return Regex("""\b(?:hey|he|ey|ok|okay|hallo)?\s*(?:radar|rada|rader|blitzer)\b""").containsMatchIn(norm)
     }
 
     /**
-     * Strict wake check for the always-listening Vosk standby: requires an explicit wake prefix
-     * so ambient speech saying just "Radar" does not start command capture.
+     * Explicit wake phrase check (e.g. "Hey Radar ...", "Hey Blitzer ...").
      */
     fun isExplicitWakePhrase(transcript: String): Boolean {
         val norm = transcript.lowercase(Locale.GERMAN)
-        return Regex("""\b(?:hey|he|ey|ok|okay|hallo)\s+(?:radar|rada|rader)\b""").containsMatchIn(norm)
+        return Regex("""\b(?:hey|he|ey|ok|okay|hallo)\s+(?:radar|rada|rader|blitzer)\b""").containsMatchIn(norm)
     }
 
     fun parse(

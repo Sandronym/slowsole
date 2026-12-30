@@ -26,7 +26,6 @@ import com.slowsole.app.ui.theme.ThemePaletteConfig
 import com.slowsole.app.ui.util.PermissionAndSystemHelper
 import com.slowsole.app.ui.util.S24PermissionChecklist
 import com.slowsole.app.voice.VoicePipelineState
-import com.slowsole.app.voice.VoskModelState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -45,7 +44,6 @@ class SlowSoleViewModel(application: Application) : AndroidViewModel(application
     val drivingState: StateFlow<LiveDrivingState> = app.drivingStateHolder.state
     val demoState: StateFlow<DemoSimulationState> = app.testTrackSimulator.state
     val voiceState: StateFlow<VoicePipelineState> = app.voiceController.state
-    val voskModelState: StateFlow<VoskModelState> = app.voskModelManager.state
     val osmCacheStatus: StateFlow<OsmCacheStatus> = app.radarRepository.cacheStatus
 
     val cameras: StateFlow<List<RadarCamera>> = app.radarRepository.allCamerasFlow
@@ -82,7 +80,6 @@ class SlowSoleViewModel(application: Application) : AndroidViewModel(application
     fun refreshPermissionsAndBluetooth() {
         _permissions.value = PermissionAndSystemHelper.checkPermissions(app)
         _pairedDevices.value = PermissionAndSystemHelper.getPairedBluetoothDevices(app)
-        app.voskModelManager.refreshState()
     }
 
     fun clearSnackbar() {
@@ -115,20 +112,6 @@ class SlowSoleViewModel(application: Application) : AndroidViewModel(application
     fun setDemoManualSpeed(kmh: Float) = app.testTrackSimulator.setManualSpeed(kmh)
     fun setDemoRealAlerts(enabled: Boolean) = app.testTrackSimulator.setUseRealOverlayAndAlerts(enabled)
     fun rewindDemo300m() = app.testTrackSimulator.rewindMeters(300.0)
-
-    fun startDemoVoiceStandby() {
-        val s = settings.value
-        app.voiceController.startSession(
-            outputMode = s.audioOutputMode,
-            defaultRadarType = s.defaultReportedRadarType
-        ) { parsed ->
-            app.testTrackSimulator.reportRadarOnDemoTrack(parsed.rawTranscript, settings.value)
-        }
-    }
-
-    fun stopVoiceStandby() {
-        app.voiceController.stopSession()
-    }
 
     fun triggerDemoVoiceCommandOnce() {
         val s = settings.value
@@ -256,7 +239,6 @@ class SlowSoleViewModel(application: Application) : AndroidViewModel(application
     fun setStage1Sound(id: String) = viewModelScope.launch { app.settingsRepository.setStage1SoundId(id) }
     fun setStage2Sound(id: String) = viewModelScope.launch { app.settingsRepository.setStage2SoundId(id) }
     fun setAudioOutput(mode: AudioOutputMode) = viewModelScope.launch { app.settingsRepository.setAudioOutputMode(mode) }
-    fun setVoiceStandbyEnabled(enabled: Boolean) = viewModelScope.launch { app.settingsRepository.setVoiceStandbyEnabled(enabled) }
     fun setDefaultReportedRadarType(type: RadarType) = viewModelScope.launch { app.settingsRepository.setDefaultReportedRadarType(type) }
     fun setAutoFetchOsm(enabled: Boolean) = viewModelScope.launch { app.settingsRepository.setAutoFetchOsmEnabled(enabled) }
     fun setAllowOsmSubmissions(enabled: Boolean) = viewModelScope.launch {
@@ -308,24 +290,6 @@ class SlowSoleViewModel(application: Application) : AndroidViewModel(application
             "Test über das Bluetooth-Autoradio"
         }
         app.alertAudioPlayer.speakGerman(label, mode)
-    }
-
-    fun downloadVoskGermanModel() {
-        viewModelScope.launch {
-            val res = app.voskModelManager.downloadAndInstallGermanModel()
-            _snackbarMessage.value = res.fold(
-                onSuccess = { "Offline-Sprachmodell für „Hey Radar“ installiert!" },
-                onFailure = { "Download fehlgeschlagen: ${it.message}" }
-            )
-        }
-    }
-
-    fun deleteVoskGermanModel() {
-        viewModelScope.launch {
-            app.voiceController.stopSession()
-            app.voskModelManager.deleteModel()
-            _snackbarMessage.value = "Offline-Sprachmodell gelöscht"
-        }
     }
 
     fun getTestTrackSamples() = app.testTrackSimulator.trackSamples

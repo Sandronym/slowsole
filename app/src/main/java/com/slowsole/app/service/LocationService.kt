@@ -78,7 +78,6 @@ class LocationService : Service() {
     private var isDrivingActive: Boolean = false
 
     private var locationUpdatesActive = false
-    private var voiceStarted = false
     private var lastNotificationUpdateMs = 0L
     private var lastNotifiedLimit: Int? = null
     private var lastNotifiedLevel: WarningLevel = WarningLevel.NONE
@@ -133,14 +132,6 @@ class LocationService : Service() {
                     outputMode = settings.audioOutputMode,
                     defaultRadarType = settings.defaultReportedRadarType
                 )
-                if (isDrivingActive) {
-                    if (settings.voiceStandbyEnabled && !voiceStarted) {
-                        tryActivateVoiceStandby(forceUpgradeFgs = true)
-                    } else if (!settings.voiceStandbyEnabled && voiceStarted) {
-                        app.voiceController.stopSession()
-                        voiceStarted = false
-                    }
-                }
             }
         }
     }
@@ -161,16 +152,6 @@ class LocationService : Service() {
                 return START_NOT_STICKY
             }
 
-            ACTION_ACTIVATE_VOICE_IN_FOREGROUND -> {
-                if (isDrivingActive) {
-                    serviceScope.launch {
-                        currentSettings = app.settingsRepository.settingsFlow.first()
-                        tryActivateVoiceStandby(forceUpgradeFgs = true)
-                    }
-                }
-                return START_NOT_STICKY
-            }
-
             ACTION_START_DRIVING, null -> {
                 connectedCarName = intent?.getStringExtra(EXTRA_CAR_NAME)
                     ?.takeIf { it.isNotBlank() }
@@ -185,10 +166,6 @@ class LocationService : Service() {
         serviceScope.launch {
             currentSettings = app.settingsRepository.settingsFlow.first()
 
-            val canUseMicFgs = currentSettings.voiceStandbyEnabled &&
-                ContextCompat.checkSelfPermission(this@LocationService, Manifest.permission.RECORD_AUDIO) ==
-                PackageManager.PERMISSION_GRANTED
-
             val notification = buildNotification(
                 speedKmh = app.drivingStateHolder.state.value.currentSpeedKmh,
                 speedLimitKmh = app.drivingStateHolder.state.value.currentSpeedLimitKmh,
@@ -196,7 +173,7 @@ class LocationService : Service() {
                 radarDistanceMeters = app.drivingStateHolder.state.value.nearestRadar?.distanceMeters?.roundToInt()
             )
 
-            val micStarted = startForegroundSafely(notification, requestMicType = canUseMicFgs)
+            startForegroundLocationOnly(notification)
 
             if (!hasLocationPermission()) {
                 app.drivingStateHolder.resetToIdle("Standort-Berechtigung fehlt – bitte in den Optionen erlauben")
@@ -209,13 +186,6 @@ class LocationService : Service() {
 
             if (isDrivingActive && locationUpdatesActive) {
                 app.drivingStateHolder.update { it.copy(connectedCarName = connectedCarName) }
-                if (canUseMicFgs && !voiceStarted) {
-                    if (micStarted) {
-                        startVoiceSessionNow()
-                    } else {
-                        app.voiceController.reportWaitingForForeground()
-                    }
-                }
                 return@launch
             }
 
@@ -230,11 +200,7 @@ class LocationService : Service() {
                     connectedCarName = connectedCarName,
                     gpsPowerMode = GpsPowerMode.DRIVING,
                     warningReason = "Aktiv verbunden mit $connectedCarName",
-                    lastSystemNotice = if (canUseMicFgs && !micStarted) {
-                        "GPS aktiv – „Hey Radar“ Standby wartet auf Vordergrund-Freigabe"
-                    } else {
-                        null
-                    }
+                    lastSystemNotice = null
                 )
             }
 
@@ -253,83 +219,14 @@ class LocationService : Service() {
                     app.radarRepository.discardPendingOsmSubmissions()
                 }
             }
-
-            // Stage 1 offline "Hey Radar" standby ONLY during active drive
-            if (canUseMicFgs && !voiceStarted) {
-                if (micStarted) {
-                    startVoiceSessionNow()
-                } else {
-                    app.voiceController.reportWaitingForForeground()
-                }
-            }
         }
     }
 
-    /**
-     * Upgrades the running foreground service to LOCATION|MICROPHONE (now allowed because SlowSole is open
-     * in the foreground) and starts "Hey Radar" offline wake-word standby if it was blocked on background BT start.
-     */
-    private fun tryActivateVoiceStandby(forceUpgradeFgs: Boolean) {
-        if (!isDrivingActive || voiceStarted) return
-        val canUseMic = currentSettings.voiceStandbyEnabled &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
-        if (!canUseMic) return
-
-        val state = app.drivingStateHolder.state.value
-        val notification = buildNotification(
-            speedKmh = state.currentSpeedKmh,
-            speedLimitKmh = state.currentSpeedLimitKmh,
-            warningLevel = state.warningLevel,
-            radarDistanceMeters = state.nearestRadar?.distanceMeters?.roundToInt()
-        )
-        val micAllowed = if (forceUpgradeFgs) {
-            startForegroundSafely(notification, requestMicType = true)
-        } else {
-            true
-        }
-        if (micAllowed) {
-            startVoiceSessionNow()
-        } else {
-            app.voiceController.reportWaitingForForeground()
-        }
-    }
-
-    private fun startVoiceSessionNow() {
-        if (voiceStarted) return
-        voiceStarted = true
-        app.drivingStateHolder.update { it.copy(lastSystemNotice = null) }
-        app.voiceController.startSession(
-            outputMode = currentSettings.audioOutputMode,
-            defaultRadarType = currentSettings.defaultReportedRadarType
-        ) { parsedCommand ->
-            LiveRadarReporter.report(app, parsedCommand)
-        }
-    }
-
-    /**
-     * Starts foreground service with Android 14+ S24 safety:
-     * Attempts LOCATION|MICROPHONE if voice standby is active; gracefully falls back to LOCATION-only
-     * if Android restricts microphone FGS startup from a background Bluetooth broadcast.
-     */
-    private fun startForegroundSafely(notification: Notification, requestMicType: Boolean): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            if (requestMicType) {
-                val combinedType = ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-                val ok = runCatching {
-                    startForeground(NOTIFICATION_ID, notification, combinedType)
-                }.isSuccess
-                if (ok) return true
-            }
+    private fun startForegroundLocationOnly(notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
-            return false
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
-            return requestMicType
         } else {
             startForeground(NOTIFICATION_ID, notification)
-            return requestMicType
         }
     }
 
@@ -472,10 +369,7 @@ class LocationService : Service() {
             runCatching { fusedClient.removeLocationUpdates(locationCallback) }
             locationUpdatesActive = false
         }
-        if (voiceStarted) {
-            app.voiceController.stopSession()
-            voiceStarted = false
-        }
+        app.voiceController.stopSession()
         app.overlayManager.hide()
         app.alertVibrator.cancel()
         warningEngine.reset()
@@ -610,7 +504,6 @@ class LocationService : Service() {
         const val ACTION_START_DRIVING = "com.slowsole.app.action.START_DRIVING"
         const val ACTION_STOP_DRIVING = "com.slowsole.app.action.STOP_DRIVING"
         const val ACTION_QUIT_APP = "com.slowsole.app.action.QUIT_APP"
-        const val ACTION_ACTIVATE_VOICE_IN_FOREGROUND = "com.slowsole.app.action.ACTIVATE_VOICE_IN_FOREGROUND"
         const val EXTRA_CAR_NAME = "extra_car_name"
         private const val CHANNEL_ID = "slowsole_driving_service"
         private const val NOTIFICATION_ID = 401

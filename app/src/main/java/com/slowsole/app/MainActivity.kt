@@ -42,7 +42,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.slowsole.app.data.settings.ThemeMode
 import com.slowsole.app.service.BluetoothReceiver
-import com.slowsole.app.service.LocationService
 import com.slowsole.app.ui.SlowSoleViewModel
 import com.slowsole.app.ui.screens.DashboardScreen
 import com.slowsole.app.ui.screens.DemoScreen
@@ -96,18 +95,6 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refreshPermissionsAndBluetooth()
-        // If LocationService started in background via Bluetooth ACL (Android 14+ blocks mic FGS there),
-        // upgrade it now that SlowSole is visibly in the foreground so "Hey Radar" standby activates.
-        val app = application as SlowSoleApplication
-        if (app.drivingStateHolder.state.value.isServiceRunning) {
-            runCatching {
-                startService(
-                    Intent(this, LocationService::class.java).apply {
-                        action = LocationService.ACTION_ACTIVATE_VOICE_IN_FOREGROUND
-                    }
-                )
-            }
-        }
     }
 
     override fun onStop() {
@@ -134,7 +121,6 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
     val drivingState by viewModel.drivingState.collectAsStateWithLifecycle()
     val demoState by viewModel.demoState.collectAsStateWithLifecycle()
     val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
-    val voskModelState by viewModel.voskModelState.collectAsStateWithLifecycle()
     val osmCacheStatus by viewModel.osmCacheStatus.collectAsStateWithLifecycle()
     val cameras by viewModel.cameras.collectAsStateWithLifecycle()
     val cachedTiles by viewModel.cachedTiles.collectAsStateWithLifecycle()
@@ -287,8 +273,6 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
                                 onToggleAutopilot = { viewModel.setDemoAutopilot(it) },
                                 onManualSpeedChange = { viewModel.setDemoManualSpeed(it) },
                                 onToggleRealAlerts = { viewModel.setDemoRealAlerts(it) },
-                                onStartDemoVoiceStandby = { viewModel.startDemoVoiceStandby() },
-                                onStopVoiceStandby = { viewModel.stopVoiceStandby() },
                                 onTriggerDemoMicOnce = { viewModel.triggerDemoVoiceCommandOnce() },
                                 onSubmitTextCommand = { viewModel.submitDemoTextCommand(it) }
                             )
@@ -311,7 +295,6 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
                                 settings = settings,
                                 permissions = permissions,
                                 pairedDevices = pairedDevices,
-                                voskModelState = voskModelState,
                                 onSetThemeMode = { viewModel.setThemeMode(it) },
                                 onSetAutoStartOnBluetooth = { viewModel.setAutoStartOnBluetoothEnabled(it) },
                                 onToggleCarDevice = { viewModel.toggleCarDevice(it) },
@@ -328,10 +311,7 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
                                 onPreviewSound = { viewModel.previewSound(it) },
                                 onSetAudioOutput = { viewModel.setAudioOutput(it) },
                                 onTestAudioRouting = { viewModel.testAudioRouting() },
-                                onSetVoiceStandby = { viewModel.setVoiceStandbyEnabled(it) },
                                 onSetDefaultRadarType = { viewModel.setDefaultReportedRadarType(it) },
-                                onDownloadVoskModel = { viewModel.downloadVoskGermanModel() },
-                                onDeleteVoskModel = { viewModel.deleteVoskGermanModel() },
                                 onSetAutoFetchOsm = { viewModel.setAutoFetchOsm(it) },
                                 onSetAllowOsmSubmissions = { viewModel.setAllowOsmSubmissions(it) },
                                 onSetOsmSignature = { viewModel.setOsmSignature(it) },

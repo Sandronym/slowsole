@@ -6,26 +6,27 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
 import com.slowsole.app.SlowSoleApplication
+import com.slowsole.app.domain.model.RadarType
 import com.slowsole.app.domain.voice.GermanRadarCommandParser
 import com.slowsole.app.domain.voice.ParsedRadarCommand
 import com.slowsole.app.domain.voice.RadarPlacementOffset
+import com.slowsole.app.tools.SlowSoleRadarTools
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Optionale Bedienungshilfe ("Gemini-Automatik"):
- * Liest ausschließlich im Gemini-/Google-Fenster nach Texteingaben, die wie ein
- * Radar-Befehl aussehen ("Neuer Radar ...", "Neuer Blitzer ...", "Hey Radar ...")
- * und meldet diesen automatisch über dieselbe Pipeline wie das Teilen-Menü.
+ * Optionale Bedienungshilfe ("Gemini- / Google-Automatik"):
+ * Liest ausschließlich im Gemini-/Google-Fenster nach gesprochenen Blitzer-Befehlen
+ * (z. B. „Neuer Blitzer vor 100 Metern für 100 km/h“, „Hey Blitzer vor 100 m für 80“,
+ * „Blitzer in 200 Metern für 70“ oder „Lösche den letzten Blitzer / die letzten beiden Blitzer“)
+ * und führt sie direkt über [SlowSoleRadarTools] aus – während einer Fahrt oder in der Demo-Teststrecke.
  *
- * Es wird nichts gespeichert und nichts gemeldet, wenn keine Live-Position vorliegt
- * oder der Text keine Distanz/Tempo-Angabe enthält.
+ * Es werden keine fremden Texte gespeichert oder gesendet.
  */
 class GeminiRadarAccessibilityService : AccessibilityService() {
 
@@ -35,12 +36,6 @@ class GeminiRadarAccessibilityService : AccessibilityService() {
     private var lastCheckAtMs = 0L
     private var lastSignature: String? = null
     private var lastSignatureAtMs = 0L
-
-    private val triggerRegex = Regex(
-        """\b(?:neuer|neuen|neue)\s+(?:radar|blitzer)\b|\bhey\s+radar\b""",
-        RegexOption.IGNORE_CASE
-    )
-    private val hereRegex = Regex("""\b(?:hier|jetzt)\b""", RegexOption.IGNORE_CASE)
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val pkg = event?.packageName?.toString() ?: return
@@ -54,21 +49,22 @@ class GeminiRadarAccessibilityService : AccessibilityService() {
         if (now - lastCheckAtMs < MIN_SCAN_INTERVAL_MS) return
         lastCheckAtMs = now
 
+        val app = application as? SlowSoleApplication ?: return
+        if (!SlowSoleRadarTools.canAcceptReport(app)) return
+
         val root = rootInActiveWindow ?: return
         val texts = ArrayList<String>(32)
         collectTexts(root, texts, depth = 0)
         if (texts.isEmpty()) return
 
-        val candidate = texts.firstOrNull { looksLikeRadarCommand(it) } ?: return
-        val parsed = GermanRadarCommandParser.parse(candidate)
+        val matched = texts.firstNotNullOfOrNull { text ->
+            matchGeminiCommand(text, RadarType.MOBILE)?.let { text to it }
+        } ?: return
 
-        val signature = "${parsed.radarType}|${parsed.placement}|${parsed.speedLimitKmh}"
-        if (signature == lastSignature && now - lastSignatureAtMs < DEDUPE_WINDOW_MS) return
-
-        val app = application as? SlowSoleApplication ?: return
-        val hasLiveLocation = app.drivingStateHolder.state.value.currentLocation != null ||
-            app.liveBreadcrumbBuffer.latest() != null
-        if (!hasLiveLocation) return
+        val (rawText, parsed) = matched
+        val signature = "${parsed.action}|${parsed.radarType}|${parsed.placement}|${parsed.speedLimitKmh}"
+        val dedupeWindow = if (parsed.isDeleteCommand) DELETE_DEDUPE_WINDOW_MS else REPORT_DEDUPE_WINDOW_MS
+        if (signature == lastSignature && now - lastSignatureAtMs < dedupeWindow) return
         if (!processing.compareAndSet(false, true)) return
 
         lastSignature = signature
@@ -77,28 +73,17 @@ class GeminiRadarAccessibilityService : AccessibilityService() {
         scope.launch {
             try {
                 val settings = app.settingsRepository.settingsFlow.first()
-                val message = withContext(Dispatchers.IO) {
-                    LiveRadarReporter.report(app, parsed)
-                }
-                Toast.makeText(this@GeminiRadarAccessibilityService, message, Toast.LENGTH_LONG).show()
-                app.alertAudioPlayer.speakGerman(message, settings.audioOutputMode)
+                val finalParsed = GermanRadarCommandParser.parse(rawText, settings.defaultReportedRadarType)
+                val result = SlowSoleRadarTools.executeParsedCommand(
+                    app = app,
+                    parsed = finalParsed,
+                    speakConfirmation = true
+                )
+                Toast.makeText(this@GeminiRadarAccessibilityService, result.messageDe, Toast.LENGTH_LONG).show()
             } finally {
                 processing.set(false)
             }
         }
-    }
-
-    private fun looksLikeRadarCommand(raw: String): Boolean {
-        val text = raw.trim()
-        if (text.length !in 8..400) return false
-        if (text.endsWith("?")) return false
-        if (!triggerRegex.containsMatchIn(text)) return false
-        val parsed: ParsedRadarCommand = GermanRadarCommandParser.parse(text)
-        if (!parsed.recognizedKeywords) return false
-        val hasPlacement = parsed.placement !is RadarPlacementOffset.Here
-        val hasSpeed = parsed.speedLimitKmh != null
-        val hasHere = hereRegex.containsMatchIn(text)
-        return hasPlacement || hasSpeed || hasHere
     }
 
     private fun collectTexts(node: AccessibilityNodeInfo?, out: MutableList<String>, depth: Int) {
@@ -127,6 +112,45 @@ class GeminiRadarAccessibilityService : AccessibilityService() {
             "com.google.android.googlequicksearchbox"
         )
         private const val MIN_SCAN_INTERVAL_MS = 300L
-        private const val DEDUPE_WINDOW_MS = 30_000L
+        private const val REPORT_DEDUPE_WINDOW_MS = 30_000L
+        private const val DELETE_DEDUPE_WINDOW_MS = 4_000L
+
+        private val reportTriggerRegex = Regex(
+            """\b(?:neuer|neuen|neue|mobiler|mobilen|fester|festen|stationärer|stationären)\s+(?:radar\w*|blitzer\w*|ampelblitzer\w*|streckenradar\w*)\b|\b(?:hey|ok|okay)\s+(?:radar|blitzer)\b|\b(?:blitzer|ampelblitzer|streckenradar)\s+(?:vor|in|hier|bei|jetzt|zurück|voraus|gerade)\b""",
+            RegexOption.IGNORE_CASE
+        )
+        private val deleteTriggerRegex = Regex(
+            """\b(?:lösch\w*|loesch\w*|entfern\w*|vergiss\w*)\b.*\b(?:blitzer\w*|radar\w*|eintrag\w*|einträge|eintraege)\b|\b(?:blitzer\w*|radar\w*|eintrag\w*|einträge|eintraege)\b.*\b(?:lösch\w*|loesch\w*|entfern\w*|vergiss\w*)\b""",
+            RegexOption.IGNORE_CASE
+        )
+        private val assistantRefusalRegex = Regex(
+            """\b(?:ich kann (?:leider )?(?:keine|nicht)|leider kann ich|als ki|keinen zugriff auf|nicht direkt (?:eintragen|melden|löschen)|kann ich nicht)\b""",
+            RegexOption.IGNORE_CASE
+        )
+        private val hereRegex = Regex("""\b(?:hier|jetzt)\b""", RegexOption.IGNORE_CASE)
+
+        /**
+         * Pure testable matcher for Gemini/Google overlay texts.
+         * Accepts natural report and delete commands while ignoring questions and Gemini's own refusal replies.
+         */
+        internal fun matchGeminiCommand(raw: String, defaultType: RadarType = RadarType.MOBILE): ParsedRadarCommand? {
+            val text = raw.trim()
+            if (text.length !in 8..320) return null
+            if (text.endsWith("?")) return null
+            if (assistantRefusalRegex.containsMatchIn(text)) return null
+
+            val isDeleteCandidate = deleteTriggerRegex.containsMatchIn(text)
+            val isReportCandidate = reportTriggerRegex.containsMatchIn(text)
+            if (!isDeleteCandidate && !isReportCandidate) return null
+
+            val parsed = GermanRadarCommandParser.parse(text, defaultType)
+            if (parsed.isDeleteCommand) return parsed
+            if (!parsed.isPlausibleRadarReport) return null
+
+            val hasPlacement = parsed.placement !is RadarPlacementOffset.Here
+            val hasSpeed = parsed.speedLimitKmh != null
+            val hasHere = hereRegex.containsMatchIn(text)
+            return if (hasPlacement || hasSpeed || hasHere) parsed else null
+        }
     }
 }

@@ -17,8 +17,8 @@ android {
         applicationId = "com.slowsole.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 17
-        versionName = "1.0.16"
+        versionCode = 18
+        versionName = "1.0.17"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -81,7 +81,10 @@ dependencies {
     implementation("com.google.android.gms:play-services-location:21.4.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
-    implementation("com.alphacephei:vosk-android:0.3.75")
+
+    // Android 16 AppFunctions (official on-device Gemini / Assistant tool-call interface)
+    implementation("androidx.appfunctions:appfunctions:1.0.0")
+    ksp("androidx.appfunctions:appfunctions-compiler:1.0.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 
