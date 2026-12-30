@@ -79,4 +79,20 @@ class SlowSoleRadarToolsTest {
         assertNull(GeminiRadarAccessibilityService.matchGeminiCommand("Als KI habe ich keinen Zugriff auf SlowSole Blitzer vor 100 m."))
         assertNull(GeminiRadarAccessibilityService.matchGeminiCommand("Wir fahren heute Abend noch einkaufen und tanken"))
     }
+
+    @Test
+    fun pickBestGeminiCommandSelectsNewestBottomMessageOverOlderHistory() {
+        val screenTexts = listOf(
+            "Neuer mobiler Blitzer vor 100 m für 50 km/h",
+            "Gemerkt.",
+            "Ich bin gerade an einem Kasten vorbeigefahren",
+            "Neuer fester Blitzer vor 200 m für 80 km/h"
+        )
+        val picked = GeminiRadarAccessibilityService.pickBestGeminiCommand(screenTexts)
+        assertNotNull(picked)
+        assertEquals("Neuer fester Blitzer vor 200 m für 80 km/h", picked!!.first)
+        assertEquals(RadarType.FIXED, picked.second.radarType)
+        assertEquals(RadarPlacementOffset.BehindMeters(200.0), picked.second.placement)
+        assertEquals(80, picked.second.speedLimitKmh)
+    }
 }
