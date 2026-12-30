@@ -563,10 +563,13 @@ fun DashboardScreen(
                         modifier = Modifier.rgbField(ThemeField.SURFACE, RgbPart.TEXT)
                     )
                     Text(
-                        text = voiceState.lastConfirmationDe ?: voiceState.statusTextDe,
+                        text = voiceState.statusTextDe,
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (voiceState.lastConfirmationDe != null) colors.okText
-                        else colors.onSurface.copy(alpha = 0.75f),
+                        color = if (voiceState.lastConfirmationDe != null && voiceState.statusTextDe == voiceState.lastConfirmationDe) {
+                            colors.okText
+                        } else {
+                            colors.onSurface.copy(alpha = 0.78f)
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

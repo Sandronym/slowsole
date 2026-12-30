@@ -131,6 +131,9 @@ class TestTrackSimulator(
             seedInitialBreadcrumb(sampleAt(_state.value.distanceMeters))
         }
         _state.value = _state.value.copy(isRunning = true)
+        if (_state.value.useRealOverlayAndAlerts) {
+            overlayManager.startSession(alwaysOnDimmed = settings.alwaysOnDimmedSignOverlay)
+        }
         appendLog("Testfahrt gestartet (${if (_state.value.autopilotEnabled) "Autopilot" else "Manuell"})")
 
         loopJob?.cancel()

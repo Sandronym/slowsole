@@ -89,6 +89,8 @@ class HeyRadarVoiceController(
     @Volatile
     private var lastHandledAtMs: Long = 0L
 
+    private var wakeInitRetryCount: Int = 0
+
     private var voskModel: Model? = null
     private var voskWakeService: SpeechService? = null
     private var voskCommandService: SpeechService? = null
@@ -125,6 +127,17 @@ class HeyRadarVoiceController(
     fun updateRuntimeSettings(outputMode: AudioOutputMode, defaultRadarType: RadarType) {
         currentOutputMode = outputMode
         currentDefaultRadarType = defaultRadarType
+    }
+
+    /**
+     * Informs the UI when Android 14+ blocked microphone FGS startup from a background Bluetooth broadcast.
+     * As soon as the user briefly opens SlowSole, [LocationService] upgrades to MICROPHONE and calls [startSession].
+     */
+    fun reportWaitingForForeground() {
+        _state.value = _state.value.copy(
+            stage = VoiceStage.OFF,
+            statusTextDe = "„Hey Radar“ wartet – App kurz öffnen für Mikrofon-Freigabe"
+        )
     }
 
     /**
@@ -247,16 +260,31 @@ class HeyRadarVoiceController(
                     })
 
                     if (started) {
+                        wakeInitRetryCount = 0
                         _state.value = _state.value.copy(
                             stage = VoiceStage.STANDBY_OFFLINE_WAKEWORD,
                             statusTextDe = "Standby aktiv · Sag „Hey Radar …“"
                         )
                     }
                 } catch (t: Throwable) {
-                    _state.value = _state.value.copy(
-                        stage = VoiceStage.STANDBY_NEED_MODEL,
-                        statusTextDe = "Wake-Word-Standby pausiert (${t.message?.take(45) ?: "Fehler"})"
-                    )
+                    val attempt = ++wakeInitRetryCount
+                    if (sessionActive && attempt <= MAX_WAKE_INIT_RETRIES) {
+                        _state.value = _state.value.copy(
+                            stage = VoiceStage.STANDBY_OFFLINE_WAKEWORD,
+                            statusTextDe = "Mikrofon kurz belegt – erneuter Versuch ($attempt/$MAX_WAKE_INIT_RETRIES)…"
+                        )
+                        scope.launch {
+                            delay(3_000L)
+                            if (sessionActive && !wakeTriggeredLatch.get()) {
+                                startWakeWordStandby()
+                            }
+                        }
+                    } else {
+                        _state.value = _state.value.copy(
+                            stage = VoiceStage.STANDBY_NEED_MODEL,
+                            statusTextDe = "Wake-Word-Standby pausiert (${t.message?.take(45) ?: "Mikrofon belegt"})"
+                        )
+                    }
                 }
             }
         }
@@ -319,15 +347,20 @@ class HeyRadarVoiceController(
                     if (voskModelManager.getInstalledModelPath() != null &&
                         (error == SpeechRecognizer.ERROR_NETWORK ||
                             error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT ||
-                            error == SpeechRecognizer.ERROR_SERVER)
+                            error == SpeechRecognizer.ERROR_SERVER ||
+                            error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED)
                     ) {
                         listenEndChimePlayed.set(false)
                         startOfflineVoskCommandCapture()
                     } else {
                         playListenEndChimeOnce()
-                        _state.value = _state.value.copy(
-                            statusTextDe = "Keine Sprache verstanden – bitte erneut versuchen"
-                        )
+                        val errorHint = when (error) {
+                            SpeechRecognizer.ERROR_AUDIO -> "Mikrofon-Fehler (evtl. durch Auto-Bluetooth/Telefonat belegt)"
+                            SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Spracherkennung kurz belegt – bitte erneut versuchen"
+                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Mikrofon-Berechtigung fehlt"
+                            else -> "Keine Sprache verstanden – bitte erneut versuchen"
+                        }
+                        _state.value = _state.value.copy(statusTextDe = errorHint)
                         resumeStandbyIfActive()
                     }
                 }
@@ -539,6 +572,7 @@ class HeyRadarVoiceController(
 
     companion object {
         private const val SAMPLE_RATE = 16_000.0f
+        private const val MAX_WAKE_INIT_RETRIES = 5
         private const val WAKE_GRAMMAR_JSON =
             """["hey radar", "hey rada", "ey radar", "he radar", "okay radar", "ok radar", "[unk]"]"""
     }

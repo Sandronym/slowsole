@@ -115,8 +115,9 @@ class LockScreenSpeedActivity : ComponentActivity() {
         val userTurnedOff = !pm.isInteractive && wasReallyVisible
         app.overlayManager.onLockViewVisibilityChanged(showing = false, userTurnedOff = userTurnedOff)
         seenOnSinceMs = 0L
-        // Screen still on -> user left (e.g. unlocked); a fresh launch is needed next time.
-        if (userTurnedOff || pm.isInteractive) finish()
+        // Always finish cleanly on stop (unless rotating) so a failed/early screen-off launch never leaves
+        // a stopped zombie instance that could block the retry.
+        if (!isChangingConfigurations) finish()
     }
 
     override fun onDestroy() {
@@ -143,7 +144,7 @@ class LockScreenSpeedActivity : ComponentActivity() {
         private const val DIMMED_BRIGHTNESS = 0.06f
         private const val MIN_VISIBLE_BEFORE_DISMISS_MS = 1_500L
         private const val FSI_CHANNEL_ID = "slowsole_lockscreen_view"
-        private const val FSI_NOTIFICATION_ID = 402
+        private const val FSI_NOTIFICATION_ID = 403
         private var current: WeakReference<LockScreenSpeedActivity>? = null
 
         fun finishIfShowing() {
@@ -168,16 +169,17 @@ class LockScreenSpeedActivity : ComponentActivity() {
                 }
             )
             val pi = PendingIntent.getActivity(
-                context, 402, intent,
+                context, FSI_NOTIFICATION_ID, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
+            // Channel already has sound=null and vibration=false; omit setSilent(true) so One UI/Android 14+
+            // does not suppress the full-screen intent launch.
             val notification = NotificationCompat.Builder(context, FSI_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification_radar)
                 .setContentTitle("SlowSole")
                 .setContentText("Tempoanzeige")
                 .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setSilent(true)
                 .setAutoCancel(true)
                 .setTimeoutAfter(5_000L)
                 .setFullScreenIntent(pi, true)

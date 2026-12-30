@@ -69,6 +69,8 @@ internal fun resolveOverlayDisplayMode(
 /**
  * Decides whether the lock-screen always-on view should be (re)launched.
  * - Screen just turned off (user locked the phone) -> show dimmed sign, unless the user switched it off.
+ * - Already locked on drive start or after a swallowed screen-off transition -> show dimmed sign via
+ *   [attemptOnLockedUpdate], unless the user explicitly dismissed it.
  * - New warning while the phone is locked -> always wake up and show it in full color.
  */
 internal fun shouldLaunchLockScreenView(
@@ -78,11 +80,14 @@ internal fun shouldLaunchLockScreenView(
     userDismissed: Boolean,
     deviceLocked: Boolean,
     screenJustTurnedOff: Boolean,
-    newWarningTriggered: Boolean
+    newWarningTriggered: Boolean,
+    attemptOnLockedUpdate: Boolean = false
 ): Boolean {
     if (!alwaysOnEnabled || !sessionActive || lockViewShowing) return false
     if (newWarningTriggered) return deviceLocked
-    return screenJustTurnedOff && !userDismissed
+    if (userDismissed) return false
+    if (screenJustTurnedOff) return true
+    return attemptOnLockedUpdate && deviceLocked
 }
 
 /** Snapshot rendered by the lock-screen always-on view. */
@@ -178,10 +183,39 @@ class WarningOverlayManager(private val context: Context) {
             if (isAppVisible == visible) return@post
             isAppVisible = visible
             if (visible) {
+                // User is actively using SlowSole unlocked -> reset dismiss flag so the next lock shows the dark screen.
+                lockViewDismissedByUser = false
+                lockedLaunchRetryCount = 0
                 hideInternal()
             } else {
                 renderFromLastState()
             }
+        }
+    }
+
+    /**
+     * Marks a driving/demo session active IMMEDIATELY (before the first GPS fix arrives),
+     * registers the lock/unlock receiver, and launches the dimmed lock-screen view right away
+     * if the phone is already locked.
+     */
+    fun startSession(alwaysOnDimmed: Boolean) {
+        mainHandler.post {
+            lastAlwaysOnDimmed = alwaysOnDimmed
+            if (!alwaysOnDimmed) {
+                stopLockScreenSession()
+                return@post
+            }
+            ensureScreenReceiver()
+            if (!_lockScreenState.value.active) {
+                _lockScreenState.value = _lockScreenState.value.copy(
+                    active = true,
+                    signBackground = signBgInt,
+                    signBorder = signBorderInt,
+                    signText = signTextInt
+                )
+            }
+            lockedLaunchRetryCount = 0
+            maybeLaunchLockView(attemptOnLockedUpdate = true)
         }
     }
 
@@ -239,18 +273,47 @@ class WarningOverlayManager(private val context: Context) {
     private var lockViewShowing: Boolean = false
     private var lockViewDismissedByUser: Boolean = false
     private var screenReceiverRegistered = false
+    private var lockedLaunchRetryCount = 0
+    private var lastLockLaunchAttemptMs = 0L
+    private var pendingScreenOffLaunch: Runnable? = null
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
             when (intent.action) {
-                // Short delay so the keyguard is engaged before the lock-screen view starts.
-                Intent.ACTION_SCREEN_OFF -> mainHandler.postDelayed(
-                    { maybeLaunchLockView(screenJustTurnedOff = true) },
-                    SCREEN_OFF_LAUNCH_DELAY_MS
-                )
+                // Wait briefly for One UI's screen-off animation to finish while holding a short partial wake lock
+                // so the CPU does not sleep before launching the dimmed lock-screen view.
+                Intent.ACTION_SCREEN_OFF -> {
+                    val cpuLock = runCatching {
+                        powerManager.newWakeLock(
+                            PowerManager.PARTIAL_WAKE_LOCK,
+                            "slowsole:screen_off_handoff"
+                        ).apply { acquire(SCREEN_OFF_WAKELOCK_MS) }
+                    }.getOrNull()
+                    pendingScreenOffLaunch?.let { mainHandler.removeCallbacks(it) }
+                    val launchTask = Runnable {
+                        try {
+                            lockedLaunchRetryCount = 0
+                            maybeLaunchLockView(screenJustTurnedOff = true)
+                        } finally {
+                            runCatching { if (cpuLock?.isHeld == true) cpuLock.release() }
+                        }
+                    }
+                    pendingScreenOffLaunch = launchTask
+                    mainHandler.postDelayed(launchTask, SCREEN_OFF_LAUNCH_DELAY_MS)
+                }
+                // Screen turned on while unlocked (e.g. Samsung Smart Lock / Extend Unlock in the car).
+                Intent.ACTION_SCREEN_ON -> mainHandler.post {
+                    if (!keyguardManager.isKeyguardLocked) {
+                        lockViewDismissedByUser = false
+                        lockedLaunchRetryCount = 0
+                    }
+                }
                 // Phone unlocked: hand over to the normal overlay; next lock shows the dimmed view again.
                 Intent.ACTION_USER_PRESENT -> mainHandler.post {
+                    pendingScreenOffLaunch?.let { mainHandler.removeCallbacks(it) }
+                    pendingScreenOffLaunch = null
                     lockViewDismissedByUser = false
+                    lockedLaunchRetryCount = 0
                     LockScreenSpeedActivity.finishIfShowing()
                     renderFromLastState()
                 }
@@ -262,6 +325,9 @@ class WarningOverlayManager(private val context: Context) {
     internal fun onLockViewVisibilityChanged(showing: Boolean, userTurnedOff: Boolean) {
         mainHandler.post {
             lockViewShowing = showing
+            if (showing) {
+                lockedLaunchRetryCount = 0
+            }
             if (userTurnedOff) lockViewDismissedByUser = true
         }
     }
@@ -285,23 +351,47 @@ class WarningOverlayManager(private val context: Context) {
         )
         if (evaluation.shouldTriggerAlert) {
             maybeLaunchLockView(newWarningTriggered = true)
+        } else {
+            val now = System.currentTimeMillis()
+            if (lockedLaunchRetryCount < MAX_LOCKED_LAUNCH_RETRIES &&
+                now - lastLockLaunchAttemptMs >= LOCKED_RETRY_COOLDOWN_MS
+            ) {
+                maybeLaunchLockView(attemptOnLockedUpdate = true)
+            }
         }
     }
 
     private fun maybeLaunchLockView(
         screenJustTurnedOff: Boolean = false,
-        newWarningTriggered: Boolean = false
+        newWarningTriggered: Boolean = false,
+        attemptOnLockedUpdate: Boolean = false
     ) {
+        val deviceLocked = keyguardManager.isKeyguardLocked || !powerManager.isInteractive
         val launch = shouldLaunchLockScreenView(
             alwaysOnEnabled = lastAlwaysOnDimmed,
             sessionActive = _lockScreenState.value.active,
             lockViewShowing = lockViewShowing,
             userDismissed = lockViewDismissedByUser,
-            deviceLocked = keyguardManager.isKeyguardLocked || !powerManager.isInteractive,
+            deviceLocked = deviceLocked,
             screenJustTurnedOff = screenJustTurnedOff,
-            newWarningTriggered = newWarningTriggered
+            newWarningTriggered = newWarningTriggered,
+            attemptOnLockedUpdate = attemptOnLockedUpdate
         )
         if (!launch) return
+        lastLockLaunchAttemptMs = System.currentTimeMillis()
+        if (attemptOnLockedUpdate) {
+            lockedLaunchRetryCount++
+        }
+        // Brief wake pulse so the display reliably turns on even right after Samsung's screen-off transition.
+        if (!powerManager.isInteractive) {
+            @Suppress("DEPRECATION")
+            runCatching {
+                powerManager.newWakeLock(
+                    PowerManager.SCREEN_DIM_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                    "slowsole:lockscreen_wake"
+                ).acquire(WAKE_DISPLAY_TIMEOUT_MS)
+            }
+        }
         val intent = Intent(context, LockScreenSpeedActivity::class.java).addFlags(
             Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
         )
@@ -315,6 +405,7 @@ class WarningOverlayManager(private val context: Context) {
         if (screenReceiverRegistered) return
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
         }
         runCatching {
@@ -324,11 +415,14 @@ class WarningOverlayManager(private val context: Context) {
     }
 
     private fun stopLockScreenSession() {
+        pendingScreenOffLaunch?.let { mainHandler.removeCallbacks(it) }
+        pendingScreenOffLaunch = null
         if (screenReceiverRegistered) {
             runCatching { context.unregisterReceiver(screenReceiver) }
             screenReceiverRegistered = false
         }
         lockViewDismissedByUser = false
+        lockedLaunchRetryCount = 0
         _lockScreenState.value = LockScreenSpeedState(active = false)
         LockScreenSpeedActivity.finishIfShowing()
     }
@@ -684,7 +778,11 @@ class WarningOverlayManager(private val context: Context) {
     companion object {
         private const val WRAPPER_SIZE_DP = 240
         private const val CARD_SIZE_DP = 224
-        private const val SCREEN_OFF_LAUNCH_DELAY_MS = 400L
+        private const val SCREEN_OFF_LAUNCH_DELAY_MS = 800L
+        private const val SCREEN_OFF_WAKELOCK_MS = 2_500L
+        private const val WAKE_DISPLAY_TIMEOUT_MS = 1_500L
+        private const val LOCKED_RETRY_COOLDOWN_MS = 4_000L
+        private const val MAX_LOCKED_LAUNCH_RETRIES = 2
         private const val CARD_CORNER_DP = 28
         private const val SIGN_FRAME_SIZE_DP = 150
         private const val SIGN_SIZE_DP = 100

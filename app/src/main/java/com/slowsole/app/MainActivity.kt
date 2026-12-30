@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.slowsole.app.data.settings.ThemeMode
 import com.slowsole.app.service.BluetoothReceiver
+import com.slowsole.app.service.LocationService
 import com.slowsole.app.ui.SlowSoleViewModel
 import com.slowsole.app.ui.screens.DashboardScreen
 import com.slowsole.app.ui.screens.DemoScreen
@@ -95,6 +96,18 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refreshPermissionsAndBluetooth()
+        // If LocationService started in background via Bluetooth ACL (Android 14+ blocks mic FGS there),
+        // upgrade it now that SlowSole is visibly in the foreground so "Hey Radar" standby activates.
+        val app = application as SlowSoleApplication
+        if (app.drivingStateHolder.state.value.isServiceRunning) {
+            runCatching {
+                startService(
+                    Intent(this, LocationService::class.java).apply {
+                        action = LocationService.ACTION_ACTIVATE_VOICE_IN_FOREGROUND
+                    }
+                )
+            }
+        }
     }
 
     override fun onStop() {

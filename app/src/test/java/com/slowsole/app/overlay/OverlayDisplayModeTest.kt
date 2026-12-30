@@ -72,12 +72,29 @@ class OverlayDisplayModeTest {
         dismissed: Boolean = false,
         locked: Boolean = true,
         screenOff: Boolean = false,
-        warning: Boolean = false
-    ) = shouldLaunchLockScreenView(enabled, session, showing, dismissed, locked, screenOff, warning)
+        warning: Boolean = false,
+        attemptOnLockedUpdate: Boolean = false
+    ) = shouldLaunchLockScreenView(
+        enabled,
+        session,
+        showing,
+        dismissed,
+        locked,
+        screenOff,
+        warning,
+        attemptOnLockedUpdate
+    )
 
     @Test
     fun lockingThePhoneShowsDimmedLockScreenView() {
         assertTrue(launch(screenOff = true))
+    }
+
+    @Test
+    fun alreadyLockedPhoneOnDriveStartOrRetryShowsDimmedViewWithoutWaitingForWarning() {
+        assertTrue(launch(locked = true, screenOff = false, warning = false, attemptOnLockedUpdate = true))
+        assertFalse(launch(locked = false, screenOff = false, warning = false, attemptOnLockedUpdate = true))
+        assertFalse(launch(locked = true, dismissed = true, attemptOnLockedUpdate = true))
     }
 
     @Test
