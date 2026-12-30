@@ -3,6 +3,7 @@
     <string name="app_name">SlowSole</string>
     <string name="notification_channel_driving_name">Fahrt-Überwachung</string>
     <string name="notification_channel_driving_desc">Aktiver GPS- und Radar-Schutz während der Fahrt</string>
+    <string name="notification_sign_desc">Tempolimit-Schild</string>
     <string name="notification_channel_alerts_name">SlowSole Hinweise</string>
     <string name="notification_channel_alerts_desc">Wichtige Hinweise zu Auto-Start oder OSM-Meldungen</string>
     <string name="report_radar_label">Neuer Blitzer</string>

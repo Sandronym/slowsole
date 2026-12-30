@@ -19,6 +19,8 @@ import android.graphics.Typeface
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
+import android.view.View
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.FusedLocationProviderClient
@@ -78,6 +80,9 @@ class LocationService : Service() {
     private var locationUpdatesActive = false
     private var voiceStarted = false
     private var lastNotificationUpdateMs = 0L
+    private var lastNotifiedLimit: Int? = null
+    private var lastNotifiedLevel: WarningLevel = WarningLevel.NONE
+    private var lastNotifiedHadRadar: Boolean = false
 
     private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
@@ -169,8 +174,8 @@ class LocationService : Service() {
             val notification = buildNotification(
                 speedKmh = 0f,
                 speedLimitKmh = null,
-                powerMode = powerPolicy.mode(),
-                warningLevel = WarningLevel.NONE
+                warningLevel = WarningLevel.NONE,
+                radarDistanceMeters = null
             )
 
             val micStarted = startForegroundSafely(notification, requestMicType = canUseMicFgs)
@@ -358,15 +363,25 @@ class LocationService : Service() {
         }
 
         val now = System.currentTimeMillis()
-        if (now - lastNotificationUpdateMs >= 2_500L || evaluation.shouldTriggerAlert) {
+        val radarDistM = evaluation.nearestRadar?.distanceMeters?.roundToInt()
+        val hasRadar = radarDistM != null
+        val significantChange = evaluation.shouldTriggerAlert ||
+            evaluation.speedLimitKmh != lastNotifiedLimit ||
+            evaluation.level != lastNotifiedLevel ||
+            hasRadar != lastNotifiedHadRadar
+        val minIntervalMs = if (hasRadar) 1_500L else 2_000L
+        if (now - lastNotificationUpdateMs >= minIntervalMs || significantChange) {
             lastNotificationUpdateMs = now
+            lastNotifiedLimit = evaluation.speedLimitKmh
+            lastNotifiedLevel = evaluation.level
+            lastNotifiedHadRadar = hasRadar
             notificationManager.notify(
                 NOTIFICATION_ID,
                 buildNotification(
                     speedKmh = point.speedKmh,
                     speedLimitKmh = evaluation.speedLimitKmh,
-                    powerMode = currentMode,
-                    warningLevel = evaluation.level
+                    warningLevel = evaluation.level,
+                    radarDistanceMeters = radarDistM
                 )
             )
         }
@@ -381,6 +396,10 @@ class LocationService : Service() {
 
     private fun cleanupResources() {
         isDrivingActive = false
+        lastNotificationUpdateMs = 0L
+        lastNotifiedLimit = null
+        lastNotifiedLevel = WarningLevel.NONE
+        lastNotifiedHadRadar = false
         if (locationUpdatesActive) {
             runCatching { fusedClient.removeLocationUpdates(locationCallback) }
             locationUpdatesActive = false
@@ -426,8 +445,8 @@ class LocationService : Service() {
     private fun buildNotification(
         speedKmh: Float,
         speedLimitKmh: Int?,
-        powerMode: GpsPowerMode,
-        warningLevel: WarningLevel
+        warningLevel: WarningLevel,
+        radarDistanceMeters: Int?
     ): Notification {
         val openIntent = PendingIntent.getActivity(
             this,
@@ -444,17 +463,23 @@ class LocationService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val statusText = when (warningLevel) {
-            WarningLevel.RADAR_ALERT -> "Radar voraus"
-            WarningLevel.GENERAL_OVERSPEED -> "Zu schnell"
-            WarningLevel.NONE -> if (speedLimitKmh != null) "Zone $speedLimitKmh" else "Tempolimit unbekannt"
-        }
+        val content = buildDrivingNotificationContent(
+            speedKmh = speedKmh,
+            speedLimitKmh = speedLimitKmh,
+            warningLevel = warningLevel,
+            radarDistanceMeters = radarDistanceMeters
+        )
+        val signBitmap = renderSignBitmap(content.signLabel, content.isWarning)
+        val collapsedViews = populateNotificationViews(R.layout.notification_driving, content, signBitmap)
+        val expandedViews = populateNotificationViews(R.layout.notification_driving_expanded, content, signBitmap)
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_radar)
-            .setLargeIcon(renderSignBitmap(speedLimitKmh, warningLevel))
-            .setContentTitle("${speedKmh.roundToInt()} km/h")
-            .setContentText(statusText)
+            .setContentTitle(content.speedText)
+            .setContentText(content.radarText?.replace("\n", " ") ?: "")
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(collapsedViews)
+            .setCustomBigContentView(expandedViews)
             .setShowWhen(false)
             .setOngoing(true)
             .setSilent(true)
@@ -467,13 +492,33 @@ class LocationService : Service() {
             .build()
     }
 
+    private fun populateNotificationViews(
+        layoutResId: Int,
+        content: DrivingNotificationContent,
+        signBitmap: Bitmap
+    ): RemoteViews {
+        return RemoteViews(packageName, layoutResId).apply {
+            setTextViewText(R.id.notif_speed, content.speedText)
+            setImageViewBitmap(R.id.notif_sign, signBitmap)
+            if (content.radarText != null) {
+                setViewVisibility(R.id.notif_radar, View.VISIBLE)
+                setTextViewText(R.id.notif_radar, content.radarText)
+                if (content.isRadarAlert) {
+                    setTextColor(R.id.notif_radar, Color.parseColor("#FFEF4444"))
+                }
+            } else {
+                setTextViewText(R.id.notif_radar, "")
+                setViewVisibility(R.id.notif_radar, View.INVISIBLE)
+            }
+        }
+    }
+
     /** Round speed-limit sign as notification picture (user sign colors; red/white/black while warning). */
-    private fun renderSignBitmap(speedLimitKmh: Int?, warningLevel: WarningLevel): Bitmap {
+    private fun renderSignBitmap(label: String, warning: Boolean): Bitmap {
         val size = (64 * resources.displayMetrics.density).roundToInt().coerceAtLeast(96)
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val palette = currentSettings.themePalettes?.sign ?: SignPalette.Default
-        val warning = warningLevel != WarningLevel.NONE
         val bg = if (warning) Color.WHITE else hslToArgb(palette.background.hue, palette.background.saturation, palette.background.luminance)
         val border = if (warning) Color.parseColor("#FFDC2626") else hslToArgb(palette.border.hue, palette.border.saturation, palette.border.luminance)
         val textColor = if (warning) Color.BLACK else hslToArgb(palette.text.hue, palette.text.saturation, palette.text.luminance)
@@ -484,7 +529,6 @@ class LocationService : Service() {
         canvas.drawCircle(radius, radius, radius, paint)
         paint.color = bg
         canvas.drawCircle(radius, radius, radius - stroke, paint)
-        val label = speedLimitKmh?.toString() ?: "--"
         paint.color = textColor
         paint.typeface = Typeface.DEFAULT_BOLD
         paint.textAlign = Paint.Align.CENTER
@@ -502,4 +546,27 @@ class LocationService : Service() {
         private const val CHANNEL_ID = "slowsole_driving_service"
         private const val NOTIFICATION_ID = 401
     }
+}
+
+internal data class DrivingNotificationContent(
+    val speedText: String,
+    val signLabel: String,
+    val radarText: String?,
+    val isWarning: Boolean,
+    val isRadarAlert: Boolean
+)
+
+internal fun buildDrivingNotificationContent(
+    speedKmh: Float,
+    speedLimitKmh: Int?,
+    warningLevel: WarningLevel,
+    radarDistanceMeters: Int?
+): DrivingNotificationContent {
+    return DrivingNotificationContent(
+        speedText = "${speedKmh.roundToInt()} km/h",
+        signLabel = speedLimitKmh?.toString() ?: "--",
+        radarText = radarDistanceMeters?.let { "Blitzer\nin ${it.coerceAtLeast(0)}\u00A0m" },
+        isWarning = warningLevel != WarningLevel.NONE,
+        isRadarAlert = warningLevel == WarningLevel.RADAR_ALERT
+    )
 }

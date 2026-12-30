@@ -10,9 +10,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
-import android.graphics.RadialGradient
-import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -117,7 +114,7 @@ class WarningOverlayManager(private val context: Context) {
 
     private var rootView: FrameLayout? = null
     private var windowParams: WindowManager.LayoutParams? = null
-    private var glowView: RadiatingGlowView? = null
+    private var glowView: SignRadiatingGlowView? = null
     private var cardView: LinearLayout? = null
     private var statusPillView: TextView? = null
     private var signBadgeContainer: FrameLayout? = null
@@ -369,87 +366,58 @@ class WarningOverlayManager(private val context: Context) {
         val glow = glowView ?: return
         val isRadar = evaluation.level == WarningLevel.RADAR_ALERT
         val isActive = mode == OverlayDisplayMode.ACTIVE_WARNING
+        val ringColor = if (isRadar) Color.parseColor("#FFEF4444") else Color.parseColor("#FFF97316")
 
-        // Pass touches straight through when dimmed so Google Maps remains effortless to use.
         updateTouchableFlag(touchable = isActive)
 
+        // Black rounded-square card matching the LockScreen look (subtle accent rim for contrast over dark apps).
         val cardBg = GradientDrawable().apply {
             cornerRadius = dp(CARD_CORNER_DP).toFloat()
-            when {
-                isActive && isRadar -> {
-                    setColor(Color.parseColor("#EB7F1D1D"))
-                    setStroke(dp(3), Color.parseColor("#FFFF4545"))
-                }
-                isActive -> {
-                    setColor(Color.parseColor("#E6991B1B"))
-                    setStroke(dp(3), Color.parseColor("#FFEF4444"))
-                }
-                else -> {
-                    setColor(Color.parseColor("#B80F172A"))
-                    setStroke(dp(1), Color.parseColor("#6694A3B8"))
-                }
-            }
+            setColor(Color.parseColor("#F5000000"))
+            setStroke(
+                dp(2),
+                Color.argb(115, Color.red(ringColor), Color.green(ringColor), Color.blue(ringColor))
+            )
         }
         card.background = cardBg
         card.alpha = 1.0f
-        card.elevation = if (isActive) dp(14).toFloat() else dp(2).toFloat()
+        card.elevation = dp(14).toFloat()
 
-        // Sign colors: bright classic red border + white background + black text during warning;
-        // muted user SignPalette while dimmed in normal driving.
+        // Classic red-bordered white speed sign with black digits — identical to LockScreenSpeedActivity.
         val signBg = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            if (isActive) {
-                setColor(Color.WHITE)
-                setStroke(dp(10), if (isRadar) Color.parseColor("#FFDC2626") else Color.parseColor("#FFEF4444"))
-            } else {
-                setColor(signBgInt)
-                setStroke(dp(8), signBorderInt)
-            }
+            setColor(Color.WHITE)
+            setStroke(dp(10), Color.parseColor("#FFDC2626"))
         }
         signBadgeContainer?.background = signBg
         val limitText = evaluation.speedLimitKmh?.toString() ?: "--"
         signTextView?.text = limitText
-        signTextView?.setTextColor(if (isActive) Color.BLACK else signTextInt)
+        signTextView?.setTextColor(Color.BLACK)
         signTextView?.setTextSize(
             TypedValue.COMPLEX_UNIT_SP,
             if (limitText.length >= 3) 34f else 40f
         )
 
-        // Status pill only shown during active warnings so dimmed mode stays pure Sign + Speed.
-        if (isActive) {
-            statusPillView?.visibility = View.VISIBLE
-            if (isRadar) {
-                val distM = evaluation.nearestRadar?.distanceMeters?.roundToInt() ?: 0
-                statusPillView?.text = "RADAR · ${distM} m"
-                statusPillView?.setTextColor(Color.parseColor("#FFFFE4E6"))
-            } else {
-                statusPillView?.text = "+${evaluation.overspeedPercent.roundToInt()} %"
-                statusPillView?.setTextColor(Color.parseColor("#FFFEF08A"))
-            }
+        // Warning label above the sign (fixed slot height so the sign stays centered).
+        statusPillView?.visibility = View.VISIBLE
+        if (isRadar) {
+            val distM = evaluation.nearestRadar?.distanceMeters?.roundToInt() ?: 0
+            statusPillView?.text = "RADAR · ${distM} m"
+            statusPillView?.setTextColor(Color.parseColor("#FFFFE4E6"))
         } else {
-            statusPillView?.visibility = View.GONE
+            statusPillView?.text = "+${evaluation.overspeedPercent.roundToInt()} %"
+            statusPillView?.setTextColor(Color.parseColor("#FFFEF08A"))
         }
 
-        // Speed directly beneath the sign
+        // Current speed directly beneath the sign in crisp white, matching LockScreenSpeedActivity.
         speedTextView?.text = "${evaluation.currentSpeedKmh.roundToInt()} km/h"
-        speedTextView?.setTextColor(
-            when {
-                isActive && isRadar -> Color.parseColor("#FFFEF08A")
-                isActive -> Color.WHITE
-                else -> Color.parseColor("#FFE2E8F0")
-            }
-        )
+        speedTextView?.setTextColor(Color.WHITE)
 
-        // Radiating glow rings animation ONLY during active warning (0% CPU while dimmed).
-        if (isActive) {
-            val ringColor = if (isRadar) Color.parseColor("#FFEF4444") else Color.parseColor("#FFF97316")
-            glow.setGlowColor(ringColor)
-            glow.setGlowActive(true)
-            if (currentRenderedMode != mode || currentRenderedLevel != evaluation.level || glowAnimator == null) {
-                startGlowAnimation(glow, urgent = isRadar)
-            }
-        } else {
-            stopGlowAnimation(glow)
+        // Circular radiating rings directly around the round speed-limit sign.
+        glow.setGlowColor(ringColor)
+        glow.setGlowActive(true)
+        if (currentRenderedMode != mode || currentRenderedLevel != evaluation.level || glowAnimator == null) {
+            startGlowAnimation(glow, urgent = isRadar)
         }
 
         currentRenderedMode = mode
@@ -474,52 +442,53 @@ class WarningOverlayManager(private val context: Context) {
     private fun createAndAttachView() {
         val wrapperSize = dp(WRAPPER_SIZE_DP)
         val cardSize = dp(CARD_SIZE_DP)
+        val signFrameSize = dp(SIGN_FRAME_SIZE_DP)
         val signSize = dp(SIGN_SIZE_DP)
-
-        val glow = RadiatingGlowView(
-            context = context,
-            cardSizePx = cardSize.toFloat(),
-            cornerRadiusPx = dp(CARD_CORNER_DP).toFloat()
-        ).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        }
 
         val container = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(10), dp(10), dp(10), dp(10))
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(8), dp(8), dp(8), dp(8))
             layoutParams = FrameLayout.LayoutParams(cardSize, cardSize, Gravity.CENTER)
             setOnClickListener {
-                // Only active warnings are touchable; tapping hides the warning for 8 s.
+                // Tapping hides the warning for 8 s.
                 dismissedUntilMs = System.currentTimeMillis() + 8_000L
                 renderFromLastState()
             }
         }
 
         val statusTv = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            visibility = View.GONE
+            includeFontPadding = false
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                bottomMargin = dp(4)
-            }
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(24)
+            )
+        }
+
+        val glow = SignRadiatingGlowView(
+            context = context,
+            signRadiusPx = signSize / 2f
+        ).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER
+            )
         }
 
         val signCircle = FrameLayout(context).apply {
-            layoutParams = LinearLayout.LayoutParams(signSize, signSize)
+            layoutParams = FrameLayout.LayoutParams(signSize, signSize, Gravity.CENTER)
         }
         val signLabel = TextView(context).apply {
-            setTextColor(signTextInt)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 38f)
+            setTextColor(Color.BLACK)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 40f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             maxLines = 1
@@ -532,28 +501,33 @@ class WarningOverlayManager(private val context: Context) {
         }
         signCircle.addView(signLabel)
 
+        val signAndGlowFrame = FrameLayout(context).apply {
+            clipChildren = false
+            clipToPadding = false
+            layoutParams = LinearLayout.LayoutParams(signFrameSize, signFrameSize)
+            addView(glow)
+            addView(signCircle)
+        }
+
         val speedTv = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             maxLines = 1
             includeFontPadding = false
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = dp(6)
-            }
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(30)
+            )
         }
 
         container.addView(statusTv)
-        container.addView(signCircle)
+        container.addView(signAndGlowFrame)
         container.addView(speedTv)
 
         val wrapper = FrameLayout(context).apply {
             clipChildren = false
             clipToPadding = false
-            addView(glow)
             addView(container)
         }
 
@@ -584,7 +558,7 @@ class WarningOverlayManager(private val context: Context) {
         }
     }
 
-    private fun startGlowAnimation(view: RadiatingGlowView, urgent: Boolean) {
+    private fun startGlowAnimation(view: SignRadiatingGlowView, urgent: Boolean) {
         glowAnimator?.cancel()
         glowAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = if (urgent) 700L else 1100L
@@ -596,12 +570,6 @@ class WarningOverlayManager(private val context: Context) {
             }
             start()
         }
-    }
-
-    private fun stopGlowAnimation(view: RadiatingGlowView) {
-        glowAnimator?.cancel()
-        glowAnimator = null
-        view.setGlowActive(false)
     }
 
     private fun hideInternal() {
@@ -629,30 +597,33 @@ class WarningOverlayManager(private val context: Context) {
             context.resources.displayMetrics
         ).roundToInt()
 
-    /** Lightweight GPU-friendly view that draws radiating pulse rings outside the square warning card. */
-    private class RadiatingGlowView(
+    /**
+     * Circular radiating glow + dual staggered expanding rings directly around the round speed-limit sign,
+     * matching [LockScreenSpeedActivity]'s radiating effect.
+     */
+    private class SignRadiatingGlowView(
         context: Context,
-        private val cardSizePx: Float,
-        private val cornerRadiusPx: Float
+        private val signRadiusPx: Float
     ) : View(context) {
 
         private var active: Boolean = false
         private var phase: Float = 0f
         private var glowColor: Int = Color.parseColor("#FFEF4444")
 
-        private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
         private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
         }
-        private val rect = RectF()
         private val maxExpandPx = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP,
-            26f,
+            23f,
             context.resources.displayMetrics
         )
         private val strokePx = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP,
-            4f,
+            4.5f,
             context.resources.displayMetrics
         )
 
@@ -679,58 +650,43 @@ class WarningOverlayManager(private val context: Context) {
             if (!active) return
             val cx = width / 2f
             val cy = height / 2f
-            val halfCard = cardSizePx / 2f
-
-            // Soft radial backdrop glow
             val r = Color.red(glowColor)
             val g = Color.green(glowColor)
             val b = Color.blue(glowColor)
-            val haloAlpha = (70 + (kotlin.math.sin(phase * 2.0 * Math.PI) * 35).roundToInt()).coerceIn(30, 120)
-            haloPaint.shader = RadialGradient(
-                cx,
-                cy,
-                halfCard + maxExpandPx,
-                intArrayOf(
-                    Color.argb(haloAlpha, r, g, b),
-                    Color.argb(0, r, g, b)
-                ),
-                floatArrayOf(0.55f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawCircle(cx, cy, halfCard + maxExpandPx, haloPaint)
 
-            // Two staggered concentric radiating rounded-square rings
-            drawPulseRing(canvas, cx, cy, halfCard, phase, r, g, b)
-            drawPulseRing(canvas, cx, cy, halfCard, (phase + 0.5f) % 1f, r, g, b)
+            // Soft circular halo directly around the sign (matching LockScreenSpeedActivity's 0.22f circle)
+            haloPaint.color = Color.argb(56, r, g, b)
+            canvas.drawCircle(cx, cy, signRadiusPx + maxExpandPx * 0.6f, haloPaint)
+
+            // Two staggered concentric circular rings radiating outward from the sign edge
+            drawPulseRing(canvas, cx, cy, phase, r, g, b)
+            drawPulseRing(canvas, cx, cy, (phase + 0.5f) % 1f, r, g, b)
         }
 
         private fun drawPulseRing(
             canvas: Canvas,
             cx: Float,
             cy: Float,
-            halfCard: Float,
             progress: Float,
             r: Int,
             g: Int,
             b: Int
         ) {
             val eased = 1f - (1f - progress) * (1f - progress)
-            val expand = eased * maxExpandPx
-            val alpha = ((1f - progress) * 215f).roundToInt().coerceIn(0, 255)
+            val radius = signRadiusPx + eased * maxExpandPx
+            val alpha = ((1f - progress) * 217f).roundToInt().coerceIn(0, 255)
             ringPaint.color = Color.argb(alpha, r, g, b)
             ringPaint.strokeWidth = strokePx * (1f - progress * 0.45f)
-            val half = halfCard + expand
-            rect.set(cx - half, cy - half, cx + half, cy + half)
-            val radius = cornerRadiusPx + expand * 0.7f
-            canvas.drawRoundRect(rect, radius, radius, ringPaint)
+            canvas.drawCircle(cx, cy, radius, ringPaint)
         }
     }
 
     companion object {
-        private const val WRAPPER_SIZE_DP = 248
-        private const val CARD_SIZE_DP = 186
+        private const val WRAPPER_SIZE_DP = 240
+        private const val CARD_SIZE_DP = 224
         private const val SCREEN_OFF_LAUNCH_DELAY_MS = 400L
-        private const val CARD_CORNER_DP = 30
-        private const val SIGN_SIZE_DP = 102
+        private const val CARD_CORNER_DP = 28
+        private const val SIGN_FRAME_SIZE_DP = 150
+        private const val SIGN_SIZE_DP = 100
     }
 }
