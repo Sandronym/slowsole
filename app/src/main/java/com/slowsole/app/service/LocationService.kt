@@ -128,10 +128,6 @@ class LocationService : Service() {
                     enabled = settings.enableOverlay,
                     alwaysOnDimmed = settings.alwaysOnDimmedSignOverlay
                 )
-                app.voiceController.updateRuntimeSettings(
-                    outputMode = settings.audioOutputMode,
-                    defaultRadarType = settings.defaultReportedRadarType
-                )
             }
         }
     }
@@ -139,9 +135,8 @@ class LocationService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_QUIT_APP -> {
-                // "X" in the notification: shut down SlowSole completely (drive, demo, voice, screens).
+                // "X" in the notification: shut down SlowSole completely (drive, demo, screens).
                 app.testTrackSimulator.pause()
-                app.voiceController.stopSession()
                 app.requestQuit()
                 stopDrivingAndSelf("SlowSole beendet")
                 return START_NOT_STICKY
@@ -369,7 +364,6 @@ class LocationService : Service() {
             runCatching { fusedClient.removeLocationUpdates(locationCallback) }
             locationUpdatesActive = false
         }
-        app.voiceController.stopSession()
         app.overlayManager.hide()
         app.alertVibrator.cancel()
         warningEngine.reset()

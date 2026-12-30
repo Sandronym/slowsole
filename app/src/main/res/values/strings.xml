@@ -3,12 +3,12 @@
     <string name="app_name">SlowSole</string>
     <string name="notification_channel_driving_name">Fahrt-Überwachung</string>
     <string name="notification_channel_driving_desc">Aktiver GPS- und Radar-Schutz während der Fahrt</string>
-    <string name="notification_sign_desc">Tempolimit-Schild</string>
     <string name="notification_channel_alerts_name">SlowSole Hinweise</string>
     <string name="notification_channel_alerts_desc">Wichtige Hinweise zu Auto-Start oder OSM-Meldungen</string>
-    <string name="report_radar_label">Neuer Blitzer</string>
-    <string name="shortcut_report_short">Neuer Blitzer</string>
-    <string name="shortcut_report_long">Neuen Blitzer melden</string>
-    <string name="gemini_accessibility_label">SlowSole Gemini-Automatik</string>
-    <string name="accessibility_gemini_description">Erkennt im Gemini-Fenster Sätze wie „Neuer Radar in 100 m für 100 km/h“ und meldet den Blitzer automatisch in SlowSole, solange eine Fahrt läuft.</string>
+    <string name="notification_sign_desc">Tempolimit-Schild</string>
+    <string name="report_radar_label">Blitzer melden</string>
+    <string name="shortcut_report_short">Blitzer melden</string>
+    <string name="shortcut_report_long">Blitzer in SlowSole melden</string>
+    <string name="appfunctions_display_description">Meldet und löscht Blitzer in SlowSole anhand der aktuellen GPS-Fahrtspur und prüft den aktuellen Fahrstatus.</string>
+    <string name="appfunctions_instructions">Nutze reportSpeedCamera, um mobile (24h), feste, Ampel- oder Streckenblitzer relativ zur Fahrtrichtung (behind = vor X m / vorbeigefahren, ahead = in X m / voraus, here = hier) in SlowSole einzutragen. Nutze deleteRecentSpeedCameras zum Löschen der letzten 1 oder 2 eigenen Einträge und getDrivingAndRadarStatus zur Prüfung. Prüfe immer das Feld success in der Antwort und antworte dem Nutzer danach kurz auf Deutsch mit den bestätigten Daten (Typ, Position, Tempo) bzw. dem konkreten Fehlergrund.</string>
 </resources>

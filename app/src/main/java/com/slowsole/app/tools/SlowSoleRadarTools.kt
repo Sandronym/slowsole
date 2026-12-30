@@ -1,6 +1,7 @@
 package com.slowsole.app.tools
 
 import com.slowsole.app.SlowSoleApplication
+import com.slowsole.app.domain.model.RadarSource
 import com.slowsole.app.domain.model.RadarType
 import com.slowsole.app.domain.voice.GermanRadarCommandParser
 import com.slowsole.app.domain.voice.ParsedRadarCommand
@@ -10,22 +11,41 @@ import com.slowsole.app.service.LiveRadarReporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /**
  * Structured result returned by SlowSole's open tool-call interface
- * (Android 16 AppFunctions, Deep-Links, Broadcast Intents, Gemini-Automatik).
+ * (Android 16 AppFunctions, Deep-Links, Broadcast Intents).
  */
 data class RadarToolResult(
     val success: Boolean,
     val messageDe: String,
+    val radarId: String? = null,
+    val radarTypeDe: String? = null,
+    val placementDe: String? = null,
     val speedLimitKmh: Int? = null,
-    val deletedCount: Int = 0
+    val expiresInHours: Int? = null,
+    val deletedCount: Int = 0,
+    val driveMode: String = "inactive"
+)
+
+/**
+ * Snapshot of current driving / demo state and latest user-reported camera so Gemini can verify
+ * whether SlowSole is actively tracking and confirm the most recent saved entry.
+ */
+data class DrivingRadarStatusResult(
+    val isActive: Boolean,
+    val driveMode: String,
+    val currentSpeedKmh: Int,
+    val currentSpeedLimitKmh: Int?,
+    val userReportedCount: Int,
+    val latestReportedSummary: String?
 )
 
 /**
  * Central open tool-call facade for SlowSole.
- * Any external caller (Gemini AppFunctions, Google Assistant / Deep-Link, Bixby, Tasker,
- * Gemini-Automatik, or the in-app mic button) routes through these structured methods.
+ * Gemini (via Android 16 AppFunctions / Google Connected Apps), Deep-Links, and automation intents
+ * all execute through these verified, structured methods.
  */
 object SlowSoleRadarTools {
 
@@ -37,7 +57,7 @@ object SlowSoleRadarTools {
     }
 
     /**
-     * Converts structured tool parameters (as supplied by Gemini / AppFunctions / Intent extras)
+     * Converts structured tool parameters (supplied by Gemini AppFunctions / Deep-Links / Intents)
      * into a validated [ParsedRadarCommand].
      */
     fun buildStructuredCommand(
@@ -92,7 +112,7 @@ object SlowSoleRadarTools {
         directionRaw: String? = null,
         speedLimitKmh: Int? = null,
         commandText: String? = null,
-        speakConfirmation: Boolean = true
+        speakConfirmation: Boolean = false
     ): RadarToolResult {
         val settings = app.settingsRepository.settingsFlow.first()
         val parsed = buildStructuredCommand(
@@ -109,7 +129,7 @@ object SlowSoleRadarTools {
     suspend fun deleteRecentRadars(
         app: SlowSoleApplication,
         count: Int = 1,
-        speakConfirmation: Boolean = true
+        speakConfirmation: Boolean = false
     ): RadarToolResult {
         val clamped = count.coerceIn(1, 2)
         val action = if (clamped >= 2) RadarCommandAction.DELETE_LAST_TWO else RadarCommandAction.DELETE_LAST
@@ -128,7 +148,7 @@ object SlowSoleRadarTools {
     suspend fun executeNaturalCommand(
         app: SlowSoleApplication,
         rawText: String,
-        speakConfirmation: Boolean = true
+        speakConfirmation: Boolean = false
     ): RadarToolResult {
         val settings = app.settingsRepository.settingsFlow.first()
         val parsed = GermanRadarCommandParser.parse(rawText, settings.defaultReportedRadarType)
@@ -141,34 +161,142 @@ object SlowSoleRadarTools {
         return executeParsedCommand(app, parsed, speakConfirmation)
     }
 
+    suspend fun getDrivingAndRadarStatus(app: SlowSoleApplication): DrivingRadarStatusResult =
+        withContext(Dispatchers.IO) {
+            val driving = app.drivingStateHolder.state.value
+            val demo = app.testTrackSimulator.state.value
+            val hasLiveFix = app.liveBreadcrumbBuffer.latest() != null || driving.currentLocation != null
+
+            when {
+                hasLiveFix -> {
+                    val userCameras = app.radarRepository.allCamerasFlow.first()
+                        .filter { it.source == RadarSource.USER_MOBILE_24H || it.source == RadarSource.USER_FIXED_OSM }
+                    val latest = userCameras.maxByOrNull { it.createdAtMs }
+                    DrivingRadarStatusResult(
+                        isActive = true,
+                        driveMode = "live",
+                        currentSpeedKmh = driving.currentSpeedKmh.roundToInt(),
+                        currentSpeedLimitKmh = driving.currentSpeedLimitKmh,
+                        userReportedCount = userCameras.size,
+                        latestReportedSummary = latest?.let { cam ->
+                            val limit = cam.speedLimitKmh?.let { "Tempo $it" } ?: "ohne Tempolimit"
+                            "${cam.type.displayNameDe} ($limit)"
+                        }
+                    )
+                }
+
+                demo.isRunning -> {
+                    val latestDemo = demo.trackRadars.lastOrNull { it.source != RadarSource.DEMO }
+                    DrivingRadarStatusResult(
+                        isActive = true,
+                        driveMode = "demo",
+                        currentSpeedKmh = demo.currentSpeedKmh.roundToInt(),
+                        currentSpeedLimitKmh = demo.currentSpeedLimitKmh,
+                        userReportedCount = demo.userAddedRadarCount,
+                        latestReportedSummary = latestDemo?.let { cam ->
+                            val limit = cam.speedLimitKmh?.let { "Tempo $it" } ?: "ohne Tempolimit"
+                            "${cam.type.displayNameDe} ($limit)"
+                        }
+                    )
+                }
+
+                else -> {
+                    val userCameras = app.radarRepository.allCamerasFlow.first()
+                        .filter { it.source == RadarSource.USER_MOBILE_24H || it.source == RadarSource.USER_FIXED_OSM }
+                    val latest = userCameras.maxByOrNull { it.createdAtMs }
+                    DrivingRadarStatusResult(
+                        isActive = false,
+                        driveMode = "inactive",
+                        currentSpeedKmh = 0,
+                        currentSpeedLimitKmh = null,
+                        userReportedCount = userCameras.size,
+                        latestReportedSummary = latest?.let { cam ->
+                            val limit = cam.speedLimitKmh?.let { "Tempo $it" } ?: "ohne Tempolimit"
+                            "${cam.type.displayNameDe} ($limit)"
+                        }
+                    )
+                }
+            }
+        }
+
     suspend fun executeParsedCommand(
         app: SlowSoleApplication,
         parsed: ParsedRadarCommand,
-        speakConfirmation: Boolean = true
+        speakConfirmation: Boolean = false
     ): RadarToolResult {
         val settings = app.settingsRepository.settingsFlow.first()
         val hasLiveFix = app.liveBreadcrumbBuffer.latest() != null ||
             app.drivingStateHolder.state.value.currentLocation != null
         val useDemo = !hasLiveFix && app.testTrackSimulator.state.value.isRunning
 
+        val placementLabel = formatPlacementDe(parsed.placement)
+        val expiresHours = if (!parsed.isDeleteCommand && parsed.radarType == RadarType.MOBILE) 24 else null
+
         val result = withContext(Dispatchers.IO) {
             if (useDemo) {
+                val beforeCount = app.testTrackSimulator.state.value.userAddedRadarCount
                 val msg = app.testTrackSimulator.reportRadarOnDemoTrack(parsed.rawTranscript, settings)
-                RadarToolResult(
-                    success = true,
-                    messageDe = msg,
-                    speedLimitKmh = parsed.speedLimitKmh ?: app.testTrackSimulator.state.value.currentSpeedLimitKmh,
-                    deletedCount = if (parsed.isDeleteCommand) parsed.action.deleteCount else 0
-                )
-            } else {
-                val msg = LiveRadarReporter.report(app, parsed)
-                val ok = msg != LiveRadarReporter.NO_FIX_MESSAGE
+                val afterState = app.testTrackSimulator.state.value
+                val deleted = if (parsed.isDeleteCommand) (beforeCount - afterState.userAddedRadarCount).coerceAtLeast(0) else 0
+                val newestDemoCam = afterState.trackRadars.lastOrNull { it.source != RadarSource.DEMO }
+                val ok = if (parsed.isDeleteCommand) deleted > 0 else true
                 RadarToolResult(
                     success = ok,
                     messageDe = msg,
-                    speedLimitKmh = parsed.speedLimitKmh ?: app.drivingStateHolder.state.value.currentSpeedLimitKmh,
-                    deletedCount = if (parsed.isDeleteCommand && ok) parsed.action.deleteCount else 0
+                    radarId = if (!parsed.isDeleteCommand) newestDemoCam?.id else null,
+                    radarTypeDe = if (!parsed.isDeleteCommand) parsed.radarType.displayNameDe else null,
+                    placementDe = if (!parsed.isDeleteCommand) placementLabel else null,
+                    speedLimitKmh = if (!parsed.isDeleteCommand) {
+                        parsed.speedLimitKmh ?: afterState.currentSpeedLimitKmh
+                    } else {
+                        null
+                    },
+                    expiresInHours = expiresHours,
+                    deletedCount = deleted,
+                    driveMode = "demo"
                 )
+            } else {
+                if (parsed.isDeleteCommand) {
+                    val deletedCameras = app.radarRepository.deleteMostRecentUserRadars(parsed.action.deleteCount)
+                    val msg = parsed.buildDeleteConfirmation(deletedCameras.size)
+                    RadarToolResult(
+                        success = deletedCameras.isNotEmpty(),
+                        messageDe = msg,
+                        deletedCount = deletedCameras.size,
+                        driveMode = if (hasLiveFix) "live" else "inactive"
+                    )
+                } else {
+                    val latest = app.liveBreadcrumbBuffer.latest()
+                        ?: app.drivingStateHolder.state.value.currentLocation
+                    if (latest == null) {
+                        RadarToolResult(
+                            success = false,
+                            messageDe = LiveRadarReporter.NO_FIX_MESSAGE,
+                            driveMode = "inactive"
+                        )
+                    } else {
+                        val reportRes = app.radarRepository.reportRadar(
+                            command = parsed,
+                            breadcrumbBuffer = app.liveBreadcrumbBuffer,
+                            fallbackLocation = latest,
+                            currentRoadSpeedLimitKmh = app.drivingStateHolder.state.value.currentSpeedLimitKmh,
+                            contributorSignature = settings.osmContributorSignature,
+                            allowOsmSubmission = settings.allowOsmSubmissions,
+                            isDemoMode = false
+                        )
+                        RadarToolResult(
+                            success = true,
+                            messageDe = reportRes.confirmationSpeechDe,
+                            radarId = reportRes.camera.id,
+                            radarTypeDe = reportRes.camera.type.displayNameDe,
+                            placementDe = placementLabel,
+                            speedLimitKmh = reportRes.camera.speedLimitKmh,
+                            expiresInHours = expiresHours,
+                            deletedCount = 0,
+                            driveMode = "live"
+                        )
+                    }
+                }
             }
         }
 
@@ -176,6 +304,12 @@ object SlowSoleRadarTools {
             app.alertAudioPlayer.speakGerman(result.messageDe, settings.audioOutputMode)
         }
         return result
+    }
+
+    private fun formatPlacementDe(placement: RadarPlacementOffset): String = when (placement) {
+        RadarPlacementOffset.Here -> "aktuelle Position"
+        is RadarPlacementOffset.BehindMeters -> "${placement.meters.toInt()} m zurück"
+        is RadarPlacementOffset.AheadMeters -> "${placement.meters.toInt()} m voraus"
     }
 
     private fun parseRadarTypeOrNull(raw: String?): RadarType? = when (raw?.trim()?.lowercase()) {

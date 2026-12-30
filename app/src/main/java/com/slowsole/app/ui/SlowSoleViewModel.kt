@@ -25,7 +25,6 @@ import com.slowsole.app.simulation.DemoSimulationState
 import com.slowsole.app.ui.theme.ThemePaletteConfig
 import com.slowsole.app.ui.util.PermissionAndSystemHelper
 import com.slowsole.app.ui.util.S24PermissionChecklist
-import com.slowsole.app.voice.VoicePipelineState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -43,7 +42,6 @@ class SlowSoleViewModel(application: Application) : AndroidViewModel(application
 
     val drivingState: StateFlow<LiveDrivingState> = app.drivingStateHolder.state
     val demoState: StateFlow<DemoSimulationState> = app.testTrackSimulator.state
-    val voiceState: StateFlow<VoicePipelineState> = app.voiceController.state
     val osmCacheStatus: StateFlow<OsmCacheStatus> = app.radarRepository.cacheStatus
 
     val cameras: StateFlow<List<RadarCamera>> = app.radarRepository.allCamerasFlow
@@ -113,39 +111,15 @@ class SlowSoleViewModel(application: Application) : AndroidViewModel(application
     fun setDemoRealAlerts(enabled: Boolean) = app.testTrackSimulator.setUseRealOverlayAndAlerts(enabled)
     fun rewindDemo300m() = app.testTrackSimulator.rewindMeters(300.0)
 
-    fun triggerDemoVoiceCommandOnce() {
-        val s = settings.value
-        app.voiceController.triggerManualCommandListening(
-            outputMode = s.audioOutputMode,
-            defaultRadarType = s.defaultReportedRadarType
-        ) { parsed ->
-            app.testTrackSimulator.reportRadarOnDemoTrack(parsed.rawTranscript, settings.value)
-        }
-    }
-
     fun submitDemoTextCommand(text: String) {
         if (text.isBlank()) return
-        val s = settings.value
-        app.voiceController.submitTextCommand(
-            text = text,
-            outputMode = s.audioOutputMode,
-            defaultRadarType = s.defaultReportedRadarType,
-            speakConfirmation = s.enableSound
-        ) { parsed ->
-            app.testTrackSimulator.reportRadarOnDemoTrack(parsed.rawTranscript, settings.value)
+        viewModelScope.launch {
+            val confirmation = app.testTrackSimulator.reportRadarOnDemoTrack(text, settings.value)
+            _snackbarMessage.value = confirmation
         }
     }
 
-    // --- Live Voice & Manual Radar Reporting ---
-    fun triggerLiveVoiceReport() {
-        val s = settings.value
-        app.voiceController.triggerManualCommandListening(
-            outputMode = s.audioOutputMode,
-            defaultRadarType = s.defaultReportedRadarType
-        ) { parsed ->
-            saveLiveReportedRadar(parsed)
-        }
-    }
+    // --- Manual Radar Reporting ---
 
     fun reportManualRadar(type: RadarType, speedLimitKmh: Int?, label: String) {
         viewModelScope.launch {

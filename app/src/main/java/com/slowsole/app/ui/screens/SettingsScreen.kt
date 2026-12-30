@@ -94,7 +94,7 @@ import com.slowsole.app.ui.util.S24PermissionChecklist
 import kotlin.math.roundToInt
 
 private enum class SettingsDialog {
-    DESIGN, AUTO, CARS, WARNINGS, AUDIO, GEMINI, PERMISSIONS, BATTERY, OSM
+    DESIGN, AUTO, CARS, WARNINGS, AUDIO, PERMISSIONS, BATTERY, OSM
 }
 
 private data class InfoContent(val title: String, val text: String)
@@ -121,7 +121,6 @@ fun SettingsScreen(
     onPreviewSound: (String) -> Unit,
     onSetAudioOutput: (AudioOutputMode) -> Unit,
     onTestAudioRouting: () -> Unit,
-    onSetDefaultRadarType: (RadarType) -> Unit,
     onSetAutoFetchOsm: (Boolean) -> Unit,
     onSetAllowOsmSubmissions: (Boolean) -> Unit,
     onSetOsmSignature: (String) -> Unit,
@@ -168,7 +167,6 @@ fun SettingsScreen(
             onPreviewSound = onPreviewSound,
             onSetAudioOutput = onSetAudioOutput,
             onTestAudioRouting = onTestAudioRouting,
-            onSetDefaultRadarType = onSetDefaultRadarType,
             onSetAutoFetchOsm = onSetAutoFetchOsm,
             onSetAllowOsmSubmissions = onSetAllowOsmSubmissions,
             onSetOsmSignature = onSetOsmSignature,
@@ -202,7 +200,6 @@ private fun SettingsScreenContent(
     onPreviewSound: (String) -> Unit,
     onSetAudioOutput: (AudioOutputMode) -> Unit,
     onTestAudioRouting: () -> Unit,
-    onSetDefaultRadarType: (RadarType) -> Unit,
     onSetAutoFetchOsm: (Boolean) -> Unit,
     onSetAllowOsmSubmissions: (Boolean) -> Unit,
     onSetOsmSignature: (String) -> Unit,
@@ -234,8 +231,7 @@ private fun SettingsScreenContent(
         permissions.backgroundLocation,
         permissions.bluetoothConnect,
         permissions.overlayPermission,
-        permissions.postNotifications,
-        permissions.recordAudio
+        permissions.postNotifications
     ).count { !it }
 
     val themeLabel = when (settings.themeMode) {
@@ -316,29 +312,15 @@ private fun SettingsScreenContent(
         )
         SettingsTile(
             modifier = Modifier.fillMaxWidth(),
-            icon = Icons.Default.AutoAwesome,
-            title = "Google / Gemini & Sprache",
-            subtitle = if (permissions.geminiAccessibilityEnabled) "Gemini-Automatik aktiv" else "Einrichten · ${settings.defaultReportedRadarType.displayNameDe}",
-            onClick = { activeDialog = SettingsDialog.GEMINI },
-            info = InfoContent(
-                "Google / Gemini & Sprache",
-                "SlowSole lauscht nicht mehr dauerhaft selbst am Mikrofon (0 % Fehl-Auslösungen im Gespräch, 0 % Extra-Akku). " +
-                    "Stattdessen steuerst du Meldungen per „Hey Google“ / Gemini (z. B. „Neuer Blitzer vor 100 m für 100“ oder „Lösche den letzten Blitzer“), " +
-                    "per Samsung Bixby („Hey Blitzer“ → öffnet „Neuer Blitzer“), über Android-16-AppFunctions oder per Mikrofon-Taste im Cockpit."
-            ),
-            onInfo = { infoDialog = it }
-        )
-        SettingsTile(
-            modifier = Modifier.fillMaxWidth(),
             icon = Icons.Default.Lock,
             title = "Berechtigungen",
-            subtitle = if (missingPermissions == 0) "Alle erteilt" else "$missingPermissions von 6 offen",
+            subtitle = if (missingPermissions == 0) "Alle erteilt" else "$missingPermissions von 5 offen",
             onClick = { activeDialog = SettingsDialog.PERMISSIONS },
             info = InfoContent(
                 "Berechtigungen",
                 "Benötigt werden: Genauer Standort und Standort „Immer zulassen“ für die Fahrt und den Autostart, " +
-                    "Bluetooth-Zugriff für die Geräteerkennung, „Über anderen Apps einblenden“ für das Warnschild, " +
-                    "Benachrichtigungen für die Statusanzeige und Mikrofon für „Hey Radar“."
+                    "Bluetooth-Zugriff für die Geräteerkennung, „Über anderen Apps einblenden“ für das Warnschild " +
+                    "und Benachrichtigungen für die Statusanzeige."
             ),
             onInfo = { infoDialog = it }
         )
@@ -733,66 +715,6 @@ private fun SettingsScreenContent(
             }
         }
 
-        SettingsDialog.GEMINI -> SettingsDialogFrame(
-            title = "Google / Gemini & Sprache",
-            info = InfoContent(
-                "Offene Schnittstelle & Steuerung",
-                "SlowSole bietet eine offene Tool-Schnittstelle für Google/Gemini & Automationen:\n" +
-                    "• Android 16 AppFunctions: reportSpeedCamera & deleteRecentSpeedCameras\n" +
-                    "• Gemini-Automatik (sofort auf dem S24): erkennt „Neuer Blitzer …“, „Hey Blitzer …“, „Blitzer vor/in …“ und „Lösche den letzten / die letzten beiden Blitzer“ im Gemini-Fenster.\n" +
-                    "• Deep-Links: slowsole://report?type=mobile&distance=100&direction=behind&limit=100 und slowsole://delete?count=1\n" +
-                    "• Samsung Bixby: eigenes Aktivierungswort „Hey Blitzer“ einrichten und per Schnellbefehl die App „Neuer Blitzer“ starten."
-            ),
-            onDismiss = { activeDialog = null },
-            onInfo = { infoDialog = it }
-        ) {
-            Text("Standard-Typ ohne Ansage", fontWeight = FontWeight.SemiBold)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                FilterChip(
-                    selected = settings.defaultReportedRadarType == RadarType.MOBILE,
-                    onClick = { onSetDefaultRadarType(RadarType.MOBILE) },
-                    label = { Text("Mobil (24h)", maxLines = 1) },
-                    modifier = Modifier.weight(1f)
-                )
-                FilterChip(
-                    selected = settings.defaultReportedRadarType == RadarType.FIXED,
-                    onClick = { onSetDefaultRadarType(RadarType.FIXED) },
-                    label = { Text("Fest", maxLines = 1) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            HorizontalDivider(color = colors.surfaceBorder.copy(alpha = 0.4f))
-            Text("Gemini-Automatik („Hey Google …“)", fontWeight = FontWeight.SemiBold)
-            Text(
-                text = if (permissions.geminiAccessibilityEnabled) {
-                    "Aktiv. Sag einfach „Hey Google, neuer Blitzer vor 100 Metern für 100“ oder „Hey Google, lösche den letzten Blitzer“."
-                } else {
-                    "Inaktiv. Aktiviere „SlowSole Gemini-Automatik“ unter Android-Einstellungen → Bedienungshilfen → Installierte Apps."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onNeutral
-            )
-            Button(
-                onClick = { PermissionAndSystemHelper.openAccessibilitySettings(context) },
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-            ) {
-                Text(
-                    if (permissions.geminiAccessibilityEnabled) "Bedienungshilfen prüfen" else "Bedienungshilfe aktivieren",
-                    maxLines = 1
-                )
-            }
-            HorizontalDivider(color = colors.surfaceBorder.copy(alpha = 0.4f))
-            Text(
-                text = "Offene Schnittstelle aktiv: Android 16 AppFunctions, Deep-Links (slowsole://report & delete) sowie „Neuer Blitzer“ für Bixby / Routinen.",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onNeutral.copy(alpha = 0.8f)
-            )
-        }
-
         SettingsDialog.PERMISSIONS -> SettingsDialogFrame(
             title = "Berechtigungen",
             info = InfoContent(
@@ -801,8 +723,7 @@ private fun SettingsScreenContent(
                     "2. Standort immer: Damit SlowSole auch in der Tasche per Auto-Bluetooth startet.\n" +
                     "3. Geräte in der Nähe: Erkennt dein Autoradio.\n" +
                     "4. Über anderen Apps einblenden: Zeigt das Warnschild über Google Maps & Co.\n" +
-                    "5. Benachrichtigungen: Dezente Statusanzeige während der Fahrt.\n" +
-                    "6. Mikrofon: Optional für direktes Einsprechen (Tipp-Taste / „Neuer Blitzer“)."
+                    "5. Benachrichtigungen: Dezente Statusanzeige während der Fahrt."
             ),
             onDismiss = { activeDialog = null },
             onInfo = { infoDialog = it }
@@ -881,14 +802,6 @@ private fun SettingsScreenContent(
                         singlePermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }
                 },
-                onInfo = { infoDialog = it }
-            )
-            PermissionStepRow(
-                title = "Mikrofon (Einsprechen)",
-                description = "Optional – nur beim Tippen oder „Neuer Blitzer“ aktiv.",
-                granted = permissions.recordAudio,
-                actionLabel = "Erlauben",
-                onAction = { singlePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
                 onInfo = { infoDialog = it }
             )
         }

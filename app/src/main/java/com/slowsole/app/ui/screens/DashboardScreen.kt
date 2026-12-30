@@ -79,7 +79,6 @@ import com.slowsole.app.ui.theme.ThemeField
 import com.slowsole.app.ui.theme.rgbField
 import com.slowsole.app.ui.theme.slowSoleColors
 import com.slowsole.app.ui.util.S24PermissionChecklist
-import com.slowsole.app.voice.VoicePipelineState
 import kotlin.math.roundToInt
 
 private enum class CockpitThresholdEditor { GENERAL, RADAR }
@@ -90,11 +89,9 @@ fun DashboardScreen(
     demoState: DemoSimulationState,
     settings: UserSettings,
     permissions: S24PermissionChecklist,
-    voiceState: VoicePipelineState,
     onStartManualDrive: () -> Unit,
     onStopManualDrive: () -> Unit,
     onOpenSetup: () -> Unit,
-    onTriggerVoiceReport: () -> Unit,
     onSetGeneralThreshold: (Double) -> Unit,
     onSetRadarThreshold: (Double) -> Unit
 ) {
@@ -536,66 +533,6 @@ fun DashboardScreen(
                     maxLines = 1,
                     modifier = Modifier.rgbField(ThemeField.PRIMARY, RgbPart.TEXT)
                 )
-            }
-        }
-
-        // Voice "Hey Radar" Quick Action Card (compact)
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .rgbField(ThemeField.SURFACE, RgbPart.BACKGROUND),
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = colors.surface)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Blitzer per Sprache melden",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.onSurface,
-                        maxLines = 1,
-                        modifier = Modifier.rgbField(ThemeField.SURFACE, RgbPart.TEXT)
-                    )
-                    Text(
-                        text = voiceState.statusTextDe,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (voiceState.lastConfirmationDe != null && voiceState.statusTextDe == voiceState.lastConfirmationDe) {
-                            colors.okText
-                        } else {
-                            colors.onSurface.copy(alpha = 0.78f)
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(Modifier.width(10.dp))
-                Button(
-                    onClick = onTriggerVoiceReport,
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .rgbField(ThemeField.PRIMARY, RgbPart.BACKGROUND),
-                    contentPadding = PaddingValues(0.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.primary,
-                        contentColor = colors.onPrimary
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Mic,
-                        contentDescription = "Blitzer per Sprache melden",
-                        tint = colors.palette.color(ThemeField.PRIMARY, RgbPart.ICON),
-                        modifier = Modifier
-                            .size(22.dp)
-                            .rgbField(ThemeField.PRIMARY, RgbPart.ICON)
-                    )
-                }
             }
         }
     }

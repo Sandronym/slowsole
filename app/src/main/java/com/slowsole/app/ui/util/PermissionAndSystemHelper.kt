@@ -3,7 +3,6 @@ package com.slowsole.app.ui.util
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -13,7 +12,6 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.slowsole.app.domain.model.CarBluetoothDevice
-import com.slowsole.app.service.GeminiRadarAccessibilityService
 
 data class S24PermissionChecklist(
     val fineLocation: Boolean,
@@ -21,9 +19,7 @@ data class S24PermissionChecklist(
     val bluetoothConnect: Boolean,
     val overlayPermission: Boolean,
     val postNotifications: Boolean,
-    val recordAudio: Boolean,
     val batteryOptimizationIgnored: Boolean,
-    val geminiAccessibilityEnabled: Boolean = false,
     /** Android 14+: needed so the Always-On view can appear on the lock screen. */
     val fullScreenIntent: Boolean = true
 ) {
@@ -43,7 +39,6 @@ data class S24PermissionChecklist(
             bluetoothConnect &&
             overlayPermission &&
             postNotifications &&
-            recordAudio &&
             batteryOptimizationIgnored
 }
 
@@ -66,7 +61,6 @@ object PermissionAndSystemHelper {
         } else {
             true
         }
-        val audio = hasPermission(context, Manifest.permission.RECORD_AUDIO)
         val overlay = Settings.canDrawOverlays(context)
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val batteryIgnored = pm?.isIgnoringBatteryOptimizations(context.packageName) ?: false
@@ -77,28 +71,9 @@ object PermissionAndSystemHelper {
             bluetoothConnect = btConnect,
             overlayPermission = overlay,
             postNotifications = notifications,
-            recordAudio = audio,
             batteryOptimizationIgnored = batteryIgnored,
-            geminiAccessibilityEnabled = isAccessibilityServiceEnabled(context),
             fullScreenIntent = canUseFullScreenIntent(context)
         )
-    }
-
-    fun isAccessibilityServiceEnabled(context: Context): Boolean {
-        val expected = ComponentName(context, GeminiRadarAccessibilityService::class.java)
-        val enabled = Settings.Secure.getString(
-            context.contentResolver,
-            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        ) ?: return false
-        return enabled.split(':').any { entry ->
-            ComponentName.unflattenFromString(entry.trim()) == expected
-        }
-    }
-
-    fun openAccessibilitySettings(context: Context) {
-        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { context.startActivity(intent) }
     }
 
     @SuppressLint("MissingPermission")
@@ -145,17 +120,13 @@ object PermissionAndSystemHelper {
     }
 
     /**
-     * Opens Android / Samsung Galaxy S24 battery optimization exemption dialog directly,
-     * falling back to App Details -> Battery ("Nicht eingeschränkt") if blocked.
+     * Play-Store-compliant battery settings link (does not require REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).
+     * Opens system battery optimization list or falls back to App Details -> Battery ("Nicht eingeschränkt").
      */
-    @SuppressLint("BatteryLife")
     fun openBatteryOptimizationSettings(context: Context) {
-        val directIntent = Intent(
-            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-            Uri.parse("package:${context.packageName}")
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-
-        val opened = runCatching { context.startActivity(directIntent) }.isSuccess
+        val listIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val opened = runCatching { context.startActivity(listIntent) }.isSuccess
         if (!opened) {
             openAppDetailsSettings(context)
         }

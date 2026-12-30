@@ -70,8 +70,6 @@ import com.slowsole.app.ui.theme.RgbPart
 import com.slowsole.app.ui.theme.ThemeField
 import com.slowsole.app.ui.theme.rgbField
 import com.slowsole.app.ui.theme.slowSoleColors
-import com.slowsole.app.voice.VoicePipelineState
-import com.slowsole.app.voice.VoiceStage
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -79,7 +77,6 @@ import kotlin.math.roundToInt
 fun DemoScreen(
     demoState: DemoSimulationState,
     trackSamples: List<DemoTrackPoint>,
-    voiceState: VoicePipelineState,
     onStart: () -> Unit,
     onPause: () -> Unit,
     onReset: () -> Unit,
@@ -87,7 +84,6 @@ fun DemoScreen(
     onToggleAutopilot: (Boolean) -> Unit,
     onManualSpeedChange: (Float) -> Unit,
     onToggleRealAlerts: (Boolean) -> Unit,
-    onTriggerDemoMicOnce: () -> Unit,
     onSubmitTextCommand: (String) -> Unit
 ) {
     val scroll = rememberScrollState()
@@ -436,74 +432,16 @@ fun DemoScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Radar auf Teststrecke melden",
+                    text = "Teststrecke · Blitzer melden & löschen",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = colors.onSurface,
                     modifier = Modifier.rgbField(ThemeField.SURFACE, RgbPart.TEXT)
                 )
                 Text(
-                    text = "Sprach- & Google/Gemini-Befehle testen – danach „-300 m“ tippen und erneut vorbeifahren. (${demoState.userAddedRadarCount} hinzugefügt)",
+                    text = "Befehle testen (wie über Gemini AppFunctions) – danach „-300 m“ tippen und erneut vorbeifahren. (${demoState.userAddedRadarCount} hinzugefügt)",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurface.copy(alpha = 0.72f)
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val voiceButtonPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
-                    Button(
-                        onClick = onTriggerDemoMicOnce,
-                        modifier = Modifier
-                            .weight(1f)
-                            .rgbField(ThemeField.PRIMARY, RgbPart.BACKGROUND),
-                        contentPadding = voiceButtonPadding,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.primary,
-                            contentColor = colors.onPrimary
-                        )
-                    ) {
-                        Icon(
-                            Icons.Default.Mic,
-                            contentDescription = null,
-                            tint = colors.palette.color(ThemeField.PRIMARY, RgbPart.ICON),
-                            modifier = Modifier
-                                .size(18.dp)
-                                .rgbField(ThemeField.PRIMARY, RgbPart.ICON)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            "Einsprechen",
-                            maxLines = 1,
-                            color = colors.onPrimary,
-                            modifier = Modifier.rgbField(ThemeField.PRIMARY, RgbPart.TEXT)
-                        )
-                    }
-                    FilledTonalButton(
-                        onClick = { onSubmitTextCommand("Lösche den letzten Blitzer") },
-                        modifier = Modifier
-                            .weight(1f)
-                            .rgbField(ThemeField.SECONDARY, RgbPart.BACKGROUND),
-                        contentPadding = voiceButtonPadding,
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = colors.secondary,
-                            contentColor = colors.onSecondary
-                        )
-                    ) {
-                        Text(
-                            "Letzten löschen",
-                            maxLines = 1,
-                            color = colors.onSecondary,
-                            modifier = Modifier.rgbField(ThemeField.SECONDARY, RgbPart.TEXT)
-                        )
-                    }
-                }
-
-                Text(
-                    text = "Sprach-Status: ${voiceState.statusTextDe}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSecondary
                 )
 
                 OutlinedTextField(
@@ -512,7 +450,7 @@ fun DemoScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .rgbField(ThemeField.SURFACE, RgbPart.TEXT),
-                    label = { Text("Sprachbefehl (Text)") },
+                    label = { Text("Blitzer-Befehl (Test)") },
                     maxLines = 3,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = colors.primary,
@@ -535,7 +473,7 @@ fun DemoScreen(
                     )
                     AssistChip(
                         onClick = {
-                            commandText = "Hey Radar mobiler Blitzer vor 100 m ich bin gerade daran vorbeigefahren für 100 km/h"
+                            commandText = "Mobiler Blitzer vor 100 m für 100 km/h"
                         },
                         modifier = Modifier.rgbField(ThemeField.SECONDARY, RgbPart.BACKGROUND),
                         colors = commandChipColors,
@@ -543,7 +481,7 @@ fun DemoScreen(
                     )
                     AssistChip(
                         onClick = {
-                            commandText = "Hey Radar fester Blitzer in 200 Metern für 70 km/h"
+                            commandText = "Fester Blitzer in 200 Metern für 70 km/h"
                         },
                         modifier = Modifier.rgbField(ThemeField.SECONDARY, RgbPart.BACKGROUND),
                         colors = commandChipColors,
@@ -551,11 +489,19 @@ fun DemoScreen(
                     )
                     AssistChip(
                         onClick = {
-                            commandText = "Hey Radar Ampelblitzer hier für 50"
+                            commandText = "Ampelblitzer hier für 50"
                         },
                         modifier = Modifier.rgbField(ThemeField.SECONDARY, RgbPart.BACKGROUND),
                         colors = commandChipColors,
                         label = { Text("Ampel hier (50)") }
+                    )
+                    AssistChip(
+                        onClick = {
+                            onSubmitTextCommand("Lösche den letzten Blitzer")
+                        },
+                        modifier = Modifier.rgbField(ThemeField.SECONDARY, RgbPart.BACKGROUND),
+                        colors = commandChipColors,
+                        label = { Text("Letzten löschen") }
                     )
                 }
 

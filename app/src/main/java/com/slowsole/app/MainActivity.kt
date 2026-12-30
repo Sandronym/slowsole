@@ -120,7 +120,6 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val drivingState by viewModel.drivingState.collectAsStateWithLifecycle()
     val demoState by viewModel.demoState.collectAsStateWithLifecycle()
-    val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
     val osmCacheStatus by viewModel.osmCacheStatus.collectAsStateWithLifecycle()
     val cameras by viewModel.cameras.collectAsStateWithLifecycle()
     val cachedTiles by viewModel.cachedTiles.collectAsStateWithLifecycle()
@@ -247,7 +246,6 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
                                 demoState = demoState,
                                 settings = settings,
                                 permissions = permissions,
-                                voiceState = voiceState,
                                 onStartManualDrive = { viewModel.startManualDriving() },
                                 onStopManualDrive = { viewModel.stopManualDriving() },
                                 onOpenSetup = {
@@ -257,7 +255,6 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
                                         scope.launch { pagerState.animateScrollToPage(targetIndex) }
                                     }
                                 },
-                                onTriggerVoiceReport = { viewModel.triggerLiveVoiceReport() },
                                 onSetGeneralThreshold = { viewModel.setGeneralThreshold(it) },
                                 onSetRadarThreshold = { viewModel.setRadarThreshold(it) }
                             )
@@ -265,7 +262,6 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
                             SlowSoleTab.DEMO -> DemoScreen(
                                 demoState = demoState,
                                 trackSamples = viewModel.getTestTrackSamples(),
-                                voiceState = voiceState,
                                 onStart = { viewModel.startDemo() },
                                 onPause = { viewModel.pauseDemo() },
                                 onReset = { viewModel.resetDemo() },
@@ -273,7 +269,6 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
                                 onToggleAutopilot = { viewModel.setDemoAutopilot(it) },
                                 onManualSpeedChange = { viewModel.setDemoManualSpeed(it) },
                                 onToggleRealAlerts = { viewModel.setDemoRealAlerts(it) },
-                                onTriggerDemoMicOnce = { viewModel.triggerDemoVoiceCommandOnce() },
                                 onSubmitTextCommand = { viewModel.submitDemoTextCommand(it) }
                             )
 
@@ -311,7 +306,6 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
                                 onPreviewSound = { viewModel.previewSound(it) },
                                 onSetAudioOutput = { viewModel.setAudioOutput(it) },
                                 onTestAudioRouting = { viewModel.testAudioRouting() },
-                                onSetDefaultRadarType = { viewModel.setDefaultReportedRadarType(it) },
                                 onSetAutoFetchOsm = { viewModel.setAutoFetchOsm(it) },
                                 onSetAllowOsmSubmissions = { viewModel.setAllowOsmSubmissions(it) },
                                 onSetOsmSignature = { viewModel.setOsmSignature(it) },

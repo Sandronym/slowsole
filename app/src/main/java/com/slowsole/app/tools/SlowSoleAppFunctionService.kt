@@ -10,24 +10,55 @@ import androidx.appfunctions.AppFunctionStringValueConstraint
 import com.slowsole.app.SlowSoleApplication
 
 /**
- * Structured response returned to Android 16 system AI agents (such as Google Gemini).
+ * Structured verification response returned to Gemini / Android 16 system AI agents.
  *
- * @property success Whether the radar report or deletion succeeded.
- * @property message Human-readable German confirmation or error message.
- * @property speedLimitKmh Effective speed limit in km/h if known.
- * @property deletedCount Number of user-reported speed cameras deleted (for delete calls).
+ * @property success True if the speed camera was saved or deleted in SlowSole; false if no active GPS/Demo drive or nothing to delete.
+ * @property message Concise German confirmation or failure reason.
+ * @property radarId Internal ID of the newly saved camera when [success] is true on a report call.
+ * @property radarType German display label of the saved camera type (e.g. "Mobiler Blitzer (24h)", "Fester Blitzer").
+ * @property placementDescription Relative position along the GPS track (e.g. "100 m zurück", "200 m voraus", "aktuelle Position").
+ * @property speedLimitKmh Confirmed speed limit in km/h stored on the camera, if available.
+ * @property expiresInHours Lifetime in hours for mobile cameras (24), or null for permanent cameras.
+ * @property deletedCount Actual number of user-reported speed cameras deleted.
+ * @property driveMode Active SlowSole mode used: "live", "demo", or "inactive".
  */
 @AppFunctionSerializable(isDescribedByKDoc = true)
 data class RadarToolResponse(
     val success: Boolean,
     val message: String,
+    val radarId: String? = null,
+    val radarType: String? = null,
+    val placementDescription: String? = null,
     val speedLimitKmh: Int? = null,
-    val deletedCount: Int = 0
+    val expiresInHours: Int? = null,
+    val deletedCount: Int = 0,
+    val driveMode: String
 )
 
 /**
- * Official Android 16 Jetpack AppFunctions entry point so Gemini / Google Assistant can directly
- * invoke SlowSole speed-camera tools with structured arguments.
+ * Current driving and user-reported speed camera status in SlowSole for verification by Gemini.
+ *
+ * @property isActive True when SlowSole has an active live GPS drive or a running Demo test track.
+ * @property driveMode "live", "demo", or "inactive".
+ * @property currentSpeedKmh Current vehicle speed in km/h.
+ * @property currentSpeedLimitKmh Current road speed limit in km/h if known.
+ * @property userReportedCount Total number of active user-reported speed cameras.
+ * @property latestReportedSummary Short summary of the most recently reported user camera, if any.
+ */
+@AppFunctionSerializable(isDescribedByKDoc = true)
+data class DrivingStatusResponse(
+    val isActive: Boolean,
+    val driveMode: String,
+    val currentSpeedKmh: Int,
+    val currentSpeedLimitKmh: Int? = null,
+    val userReportedCount: Int = 0,
+    val latestReportedSummary: String? = null
+)
+
+/**
+ * Official Android 16 Jetpack AppFunctions entry point for Google Play & Google Connected Apps Console.
+ * Lets Gemini report, delete, and verify speed cameras directly in SlowSole without opening UI,
+ * without accessibility services, and without an in-app voice model.
  */
 @RequiresApi(36)
 @AppFunctionServiceEntryPoint(
@@ -38,14 +69,16 @@ abstract class BaseSlowSoleAppFunctionService : AppFunctionService() {
 
     /**
      * Reports a new speed camera (Blitzer / Radar) in SlowSole relative to the driver's current
-     * GPS position and driving track.
+     * GPS track (or running Demo test track). Always inspect [RadarToolResponse.success] and speak
+     * a short German confirmation with the confirmed fields.
      *
-     * @param radarType Camera type: "mobile" (24h local), "fixed" (permanent), "red_light", or "section_control".
-     * @param distanceMeters Optional distance in meters from the current position (e.g. 100 or 200).
-     * @param direction Position relative to driving direction: "behind" (passed already, e.g. "vor 100 m"),
+     * @param radarType Camera type: "mobile" (24h local, default when unspecified), "fixed" (permanent),
+     *   "red_light" (Ampelblitzer), or "section_control" (Streckenradar).
+     * @param distanceMeters Optional distance in meters from current position (e.g. 100 or 200).
+     * @param direction Position relative to travel direction: "behind" (passed already, e.g. "vor 100 m"),
      *   "ahead" (upcoming, e.g. "in 100 m"), or "here" (current location).
-     * @param speedLimitKmh Optional speed limit in km/h (e.g. 50, 70, 80, 100, 120).
-     * @param commandText Optional original German spoken sentence as fallback context.
+     * @param speedLimitKmh Optional speed limit in km/h (e.g. 50, 70, 80, 100, 120). Falls back to current road limit if omitted.
+     * @param commandText Optional original German spoken text as fallback context.
      */
     @AppFunctionDeclaration(isDescribedByKDoc = true)
     suspend fun reportSpeedCamera(
@@ -58,6 +91,7 @@ abstract class BaseSlowSoleAppFunctionService : AppFunctionService() {
         commandText: String? = null
     ): RadarToolResponse {
         val app = application as SlowSoleApplication
+        // speakConfirmation = false so Gemini itself speaks the short confirmation without audio overlap.
         val res = SlowSoleRadarTools.reportRadar(
             app = app,
             radarTypeRaw = radarType,
@@ -65,18 +99,24 @@ abstract class BaseSlowSoleAppFunctionService : AppFunctionService() {
             directionRaw = direction,
             speedLimitKmh = speedLimitKmh,
             commandText = commandText,
-            speakConfirmation = true
+            speakConfirmation = false
         )
         return RadarToolResponse(
             success = res.success,
             message = res.messageDe,
+            radarId = res.radarId,
+            radarType = res.radarTypeDe,
+            placementDescription = res.placementDe,
             speedLimitKmh = res.speedLimitKmh,
-            deletedCount = res.deletedCount
+            expiresInHours = res.expiresInHours,
+            deletedCount = res.deletedCount,
+            driveMode = res.driveMode
         )
     }
 
     /**
-     * Deletes the most recently reported user speed camera entry (or the last two entries) in SlowSole.
+     * Deletes the most recently reported user speed camera (1) or the last two entries (2) in SlowSole.
+     * Only deletes user-reported cameras; OpenStreetMap cameras are never deleted.
      *
      * @param count Number of recent user-reported speed cameras to delete (1 or 2).
      */
@@ -89,13 +129,36 @@ abstract class BaseSlowSoleAppFunctionService : AppFunctionService() {
         val res = SlowSoleRadarTools.deleteRecentRadars(
             app = app,
             count = count,
-            speakConfirmation = true
+            speakConfirmation = false
         )
         return RadarToolResponse(
             success = res.success,
             message = res.messageDe,
+            radarId = res.radarId,
+            radarType = res.radarTypeDe,
+            placementDescription = res.placementDe,
             speedLimitKmh = res.speedLimitKmh,
-            deletedCount = res.deletedCount
+            expiresInHours = res.expiresInHours,
+            deletedCount = res.deletedCount,
+            driveMode = res.driveMode
+        )
+    }
+
+    /**
+     * Returns whether SlowSole currently has an active GPS drive or Demo session, current speed and
+     * speed limit, and the latest user-reported speed camera so Gemini can verify saved entries.
+     */
+    @AppFunctionDeclaration(isDescribedByKDoc = true)
+    suspend fun getDrivingAndRadarStatus(): DrivingStatusResponse {
+        val app = application as SlowSoleApplication
+        val status = SlowSoleRadarTools.getDrivingAndRadarStatus(app)
+        return DrivingStatusResponse(
+            isActive = status.isActive,
+            driveMode = status.driveMode,
+            currentSpeedKmh = status.currentSpeedKmh,
+            currentSpeedLimitKmh = status.currentSpeedLimitKmh,
+            userReportedCount = status.userReportedCount,
+            latestReportedSummary = status.latestReportedSummary
         )
     }
 }

@@ -1,33 +1,24 @@
 package com.slowsole.app
 
-import android.Manifest
 import android.app.SearchManager
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.slowsole.app.tools.SlowSoleRadarTools
-import com.slowsole.app.voice.VoiceStage
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Unsichtbarer Einstiegspunkt "Neuer Blitzer" für Gemini / OK Google / Bixby / Teilen-Menü / Deep-Links.
- *
- * Unterstützt:
+ * Unsichtbarer Deep-Link- & Teilen-Einstieg für SlowSole (ohne eigene Spracheingabe):
  * - `slowsole://delete?count=1` (oder `count=2`): löscht die letzten eigenen Einträge
  * - `slowsole://report?type=mobile&distance=100&direction=behind&limit=100`
- * - `slowsole://report?text=...` oder Teilen-Menü (`ACTION_SEND`): meldet den Satz sofort
- * - Ohne Parameter (z. B. „Hey Google, öffne Neuer Blitzer“ oder Bixby „Hey Blitzer“):
- *   Start-Ton, danach direkte Sprachaufnahme für einen Satz (Melden oder Löschen).
+ * - `slowsole://report?text=...` oder Teilen-Menü (`ACTION_SEND`): führt den Befehl sofort aus
+ * - Ohne Parameter: öffnet das SlowSole-Cockpit.
  */
 class ReportRadarActivity : ComponentActivity() {
 
@@ -70,7 +61,7 @@ class ReportRadarActivity : ComponentActivity() {
                 }
             }
 
-            // 3) Shared text or search query (e.g. Share from Gemini or Google Assistant)
+            // 3) Shared text or search query (e.g. Share from Gemini)
             val sharedText = extractSharedText(intent)
                 ?: withContext(Dispatchers.IO) { readSharedFileText(intent) }
             val text = sharedText?.let { pickCommandText(it) }
@@ -81,42 +72,8 @@ class ReportRadarActivity : ComponentActivity() {
                 return@launch
             }
 
-            // 4) Interactive one-shot voice capture ("Hey Google, öffne Neuer Blitzer" / Bixby "Hey Blitzer")
-            val settings = app.settingsRepository.settingsFlow.first()
-            val micOk = ContextCompat.checkSelfPermission(
-                this@ReportRadarActivity, Manifest.permission.RECORD_AUDIO
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!micOk) {
-                Toast.makeText(
-                    this@ReportRadarActivity,
-                    "Mikrofon-Erlaubnis fehlt – bitte in SlowSole unter „Optionen“ → „Berechtigungen“ erlauben.",
-                    Toast.LENGTH_LONG
-                ).show()
-                startActivity(Intent(this@ReportRadarActivity, MainActivity::class.java))
-                finish()
-                return@launch
-            }
-
-            app.voiceController.triggerManualCommandListening(
-                outputMode = settings.audioOutputMode,
-                defaultRadarType = settings.defaultReportedRadarType
-            ) { parsed ->
-                SlowSoleRadarTools.executeParsedCommand(app, parsed, speakConfirmation = false).messageDe
-            }
-
-            // Keep invisible foreground window open while speech recognition runs (max 30 s)
-            var waited = 0L
-            var started = false
-            while (waited < 30_000L) {
-                delay(250)
-                waited += 250
-                val stage = app.voiceController.state.value.stage
-                val busy = stage == VoiceStage.LISTENING_COMMAND || stage == VoiceStage.PROCESSING
-                if (busy) started = true
-                if (started && !busy) break
-                if (!started && waited > 4_000L) break
-            }
-            delay(3_000L) // Let TTS confirmation finish cleanly
+            // 4) Fallback: open main app
+            startActivity(Intent(this@ReportRadarActivity, MainActivity::class.java))
             finish()
         }
     }
@@ -128,7 +85,6 @@ class ReportRadarActivity : ComponentActivity() {
         return null
     }
 
-    /** Reads the first radar-relevant line out of shared Gemini text/markdown. */
     private fun pickCommandText(raw: String): String? {
         val cleaned = raw.replace("\r\n", "\n").replace('`', ' ').trim()
         if (cleaned.isBlank()) return null
@@ -142,7 +98,6 @@ class ReportRadarActivity : ComponentActivity() {
         return (line ?: cleaned).take(500)
     }
 
-    /** Supports Gemini sharing a .txt/.json file via ACTION_SEND EXTRA_STREAM. */
     private fun readSharedFileText(intent: Intent?): String? {
         intent ?: return null
         val uri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

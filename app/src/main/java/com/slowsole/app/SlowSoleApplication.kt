@@ -16,7 +16,6 @@ import com.slowsole.app.domain.track.GpsBreadcrumbBuffer
 import com.slowsole.app.overlay.WarningOverlayManager
 import com.slowsole.app.service.DrivingStateHolder
 import com.slowsole.app.simulation.TestTrackSimulator
-import com.slowsole.app.voice.HeyRadarVoiceController
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -33,8 +32,6 @@ class SlowSoleApplication : Application() {
     lateinit var alertVibrator: AlertVibrator
         private set
     lateinit var overlayManager: WarningOverlayManager
-        private set
-    lateinit var voiceController: HeyRadarVoiceController
         private set
     lateinit var drivingStateHolder: DrivingStateHolder
         private set
@@ -67,11 +64,7 @@ class SlowSoleApplication : Application() {
         alertAudioPlayer = AlertAudioPlayer(this)
         alertVibrator = AlertVibrator(this)
         overlayManager = WarningOverlayManager(this)
-        voiceController = HeyRadarVoiceController(
-            context = this,
-            audioPlayer = alertAudioPlayer
-        )
-        // Free leftover ~46 MB offline Vosk model from older installs (replaced by Google / Gemini tools)
+        // Free leftover ~46 MB offline Vosk model from older installs (replaced by Android 16 AppFunctions)
         thread(isDaemon = true, name = "slowsole-cleanup-vosk") {
             runCatching { File(filesDir, "vosk-model-de").takeIf { it.exists() }?.deleteRecursively() }
         }
