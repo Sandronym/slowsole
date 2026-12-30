@@ -170,6 +170,37 @@ data class ThemePaletteConfig(
     fun detectPreset(field: ThemeField, @Suppress("UNUSED_PARAMETER") dark: Boolean): ButtonPreset =
         presetFor(field)
 
+    /**
+     * Adjusts text & icon luminance of [field] for guaranteed crisp contrast against its background
+     * while keeping the field's fixed hue and background untouched.
+     */
+    fun autoContrast(field: ThemeField): ThemePaletteConfig {
+        if (field == ThemeField.SIGN) {
+            val bgLum = sign.background.luminance
+            val textLum = if (bgLum < 0.5f) 0.96f else 0.08f
+            return copy(sign = sign.copy(text = sign.text.copy(saturation = 0.02f, luminance = textLum)))
+        }
+        return updateField(field) { p ->
+            val bgLum = p.background.luminance
+            val highContrastLum = if (bgLum < 0.52f) 0.94f else 0.10f
+            val borderLum = if (bgLum < 0.52f) (bgLum + 0.20f).coerceAtMost(0.85f) else (bgLum - 0.18f).coerceAtLeast(0.15f)
+            val textSat = p.text.saturation.coerceAtMost(0.35f)
+            val iconSat = p.icon.saturation.coerceAtMost(0.55f)
+            p.copy(
+                border = p.border.copy(luminance = borderLum),
+                text = PartTone(saturation = textSat, luminance = highContrastLum),
+                icon = PartTone(saturation = iconSat, luminance = highContrastLum)
+            )
+        }
+    }
+
+    /** Resets only [field] (or its canonical group) back to the default palette for [dark]. */
+    fun resetField(field: ThemeField, dark: Boolean): ThemePaletteConfig {
+        if (field == ThemeField.SIGN) return copy(sign = SignPalette.Default)
+        val target = storageField(field)
+        return copy(fields = fields + (target to target.defaultPalette(dark)))
+    }
+
     fun toJson(): String {
         val fieldsJson = JSONObject()
         fields.forEach { (field, palette) ->
@@ -201,6 +232,68 @@ data class ThemePaletteConfig(
                 .associateWith { it.defaultPalette(dark) }
             return ThemePaletteConfig(fields = fields, sign = SignPalette.Default)
         }
+
+        /** Curated harmonious starter themes users can pick with 1 tap and then fine-tune per field. */
+        fun curatedThemes(dark: Boolean): List<CuratedRgbTheme> = listOf(
+            CuratedRgbTheme(
+                id = "default",
+                nameDe = "Standard",
+                previewColor = Color(hslToArgb(24f, 0.92f, 0.52f)),
+                config = defaultFor(dark)
+            ),
+            CuratedRgbTheme(
+                id = "night_red",
+                nameDe = "Nacht-Rot",
+                previewColor = Color(hslToArgb(4f, 0.85f, 0.48f)),
+                config = defaultFor(dark = true)
+                    .updateField(ThemeField.BACKGROUND) { hue(0f, .25f to .035f, .35f to .20f, .18f to .92f, .30f to .78f) }
+                    .updateField(ThemeField.SURFACE) { hue(2f, .32f to .075f, .42f to .24f, .18f to .92f, .35f to .76f) }
+                    .updateField(ThemeField.PRIMARY) { hue(4f, .86f to .46f, .90f to .58f, .15f to .96f, .15f to .96f) }
+                    .updateField(ThemeField.SECONDARY) { hue(22f, .82f to .44f, .85f to .56f, .15f to .96f, .15f to .96f) }
+                    .updateField(ThemeField.NEUTRAL) { hue(4f, .22f to .14f, .28f to .28f, .16f to .86f, .22f to .76f) }
+            ),
+            CuratedRgbTheme(
+                id = "cyber_cyan",
+                nameDe = "Cyber Cyan",
+                previewColor = Color(hslToArgb(192f, 0.92f, 0.52f)),
+                config = defaultFor(dark)
+                    .updateField(ThemeField.BACKGROUND) {
+                        if (dark) hue(212f, .42f to .05f, .45f to .22f, .28f to .94f, .40f to .82f)
+                        else hue(200f, .35f to .96f, .30f to .78f, .40f to .12f, .45f to .30f)
+                    }
+                    .updateField(ThemeField.SURFACE) {
+                        if (dark) hue(210f, .44f to .09f, .50f to .26f, .24f to .94f, .45f to .80f)
+                        else hue(200f, .25f to .99f, .32f to .82f, .36f to .12f, .42f to .32f)
+                    }
+                    .updateField(ThemeField.PRIMARY) { hue(192f, .92f to .50f, .92f to .64f, .50f to .07f, .50f to .07f) }
+                    .updateField(ThemeField.SECONDARY) { hue(276f, .78f to .58f, .82f to .68f, .15f to .97f, .15f to .97f) }
+            ),
+            CuratedRgbTheme(
+                id = "racing_green",
+                nameDe = "Motorsport",
+                previewColor = Color(hslToArgb(148f, 0.80f, 0.44f)),
+                config = defaultFor(dark)
+                    .updateField(ThemeField.BACKGROUND) {
+                        if (dark) hue(155f, .24f to .045f, .30f to .20f, .18f to .94f, .28f to .78f)
+                        else hue(148f, .25f to .96f, .22f to .78f, .32f to .12f, .35f to .28f)
+                    }
+                    .updateField(ThemeField.SURFACE) {
+                        if (dark) hue(155f, .28f to .085f, .34f to .24f, .18f to .94f, .30f to .76f)
+                        else hue(148f, .18f to .99f, .24f to .82f, .28f to .12f, .32f to .30f)
+                    }
+                    .updateField(ThemeField.PRIMARY) { hue(148f, .80f to .44f, .82f to .56f, .45f to .07f, .45f to .07f) }
+                    .updateField(ThemeField.SECONDARY) { hue(48f, .92f to .52f, .90f to .62f, .45f to .08f, .45f to .08f) }
+            ),
+            CuratedRgbTheme(
+                id = "amoled_pure",
+                nameDe = "AMOLED Pur",
+                previewColor = Color(hslToArgb(220f, 0.10f, 0.14f)),
+                config = defaultFor(dark = true)
+                    .updateField(ThemeField.BACKGROUND) { hue(220f, .0f to .0f, .12f to .22f, .0f to .96f, .0f to .84f) }
+                    .updateField(ThemeField.SURFACE) { hue(220f, .06f to .05f, .14f to .22f, .0f to .96f, .0f to .80f) }
+                    .updateField(ThemeField.NEUTRAL) { hue(220f, .08f to .11f, .12f to .26f, .0f to .90f, .0f to .78f) }
+            )
+        )
 
         fun decode(raw: String?, dark: Boolean): ThemePaletteConfig {
             val fallback = defaultFor(dark)
@@ -365,6 +458,14 @@ fun hslToArgb(hue: Float, saturation: Float, lightness: Float): Int {
     val b = ((b1 + m) * 255f).roundToInt().coerceIn(0, 255)
     return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
 }
+
+@Immutable
+data class CuratedRgbTheme(
+    val id: String,
+    val nameDe: String,
+    val previewColor: Color,
+    val config: ThemePaletteConfig
+)
 
 @Immutable
 data class SlowSoleColors(

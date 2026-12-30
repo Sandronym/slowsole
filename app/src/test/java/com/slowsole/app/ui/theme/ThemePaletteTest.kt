@@ -102,4 +102,43 @@ class ThemePaletteTest {
         assertEquals(ThemeField.PRIMARY.defaultPalette(false), decoded.palette(ThemeField.PRIMARY))
         assertEquals(SignPalette.Default, decoded.sign)
     }
+
+    @Test
+    fun autoContrastGuaranteesReadableTextAndIconLuminance() {
+        // Dark background -> light text/icon; light background -> dark text/icon, keeping fixed hue.
+        val darkBg = ThemePaletteConfig.defaultFor(dark = true)
+            .updateField(ThemeField.PRIMARY) {
+                it.withHue(210f)
+                    .withTone(RgbPart.BACKGROUND, PartTone(0.7f, 0.15f))
+                    .withTone(RgbPart.TEXT, PartTone(0.7f, 0.16f))
+            }
+        val fixedDark = darkBg.autoContrast(ThemeField.PRIMARY)
+        assertEquals(210f, fixedDark.palette(ThemeField.PRIMARY).hue, 0.001f)
+        assertTrue(fixedDark.palette(ThemeField.PRIMARY).text.luminance > 0.85f)
+        assertTrue(fixedDark.palette(ThemeField.PRIMARY).icon.luminance > 0.85f)
+
+        val lightBg = darkBg.updateField(ThemeField.PRIMARY) {
+            it.withTone(RgbPart.BACKGROUND, PartTone(0.4f, 0.88f))
+                .withTone(RgbPart.TEXT, PartTone(0.4f, 0.86f))
+        }
+        val fixedLight = lightBg.autoContrast(ThemeField.PRIMARY)
+        assertTrue(fixedLight.palette(ThemeField.PRIMARY).text.luminance < 0.2f)
+    }
+
+    @Test
+    fun resetFieldRestoresOnlyTargetFieldAndCuratedThemesRoundTrip() {
+        val edited = ThemePaletteConfig.defaultFor(dark = true)
+            .updateField(ThemeField.PRIMARY) { it.withHue(140f) }
+            .updateField(ThemeField.SURFACE) { it.withHue(300f) }
+        val resetPrimary = edited.resetField(ThemeField.PRIMARY, dark = true)
+        assertEquals(ThemeField.PRIMARY.defaultPalette(true).hue, resetPrimary.palette(ThemeField.PRIMARY).hue, 0.001f)
+        assertEquals(300f, resetPrimary.palette(ThemeField.SURFACE).hue, 0.001f)
+
+        val themes = ThemePaletteConfig.curatedThemes(dark = true)
+        assertTrue(themes.size >= 5)
+        themes.forEach { preset ->
+            val decoded = ThemePaletteConfig.decode(preset.config.toJson(), dark = true)
+            assertEquals(preset.config.palette(ThemeField.PRIMARY).hue, decoded.palette(ThemeField.PRIMARY).hue, 0.001f)
+        }
+    }
 }

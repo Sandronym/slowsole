@@ -47,9 +47,13 @@ import com.slowsole.app.ui.screens.DashboardScreen
 import com.slowsole.app.ui.screens.DemoScreen
 import com.slowsole.app.ui.screens.RadarListScreen
 import com.slowsole.app.ui.screens.RgbFieldEditorDialog
+import com.slowsole.app.ui.screens.RgbFieldPickerSheet
+import com.slowsole.app.ui.screens.RgbStudioTopBar
 import com.slowsole.app.ui.screens.SettingsScreen
+import com.slowsole.app.ui.theme.LocalRgbPageKey
 import com.slowsole.app.ui.theme.LocalRgbRegistry
 import com.slowsole.app.ui.theme.RgbFieldRegistry
+import com.slowsole.app.ui.theme.RgbHighlightOverlay
 import com.slowsole.app.ui.theme.RgbPart
 import com.slowsole.app.ui.theme.RgbTouchOverlay
 import com.slowsole.app.ui.theme.SlowSoleTheme
@@ -67,7 +71,11 @@ private enum class SlowSoleTab(val labelDe: String, val icon: ImageVector) {
     SETTINGS("Optionen", Icons.Default.Settings)
 }
 
-private data class RgbEditorTarget(val field: ThemeField, val part: RgbPart)
+private data class RgbEditorTarget(
+    val field: ThemeField,
+    val part: RgbPart,
+    val dockAtTop: Boolean = false
+)
 
 class MainActivity : ComponentActivity() {
 
@@ -136,6 +144,9 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
     val snackbarHostState = remember { SnackbarHostState() }
     val rgbRegistry = remember { RgbFieldRegistry() }
     var rgbTarget by remember { mutableStateOf<RgbEditorTarget?>(null) }
+    var showRgbPicker by remember { mutableStateOf(false) }
+    var livePaletteDraft by remember { mutableStateOf<ThemePaletteConfig?>(null) }
+    val rgbUndoStack = remember { androidx.compose.runtime.mutableStateListOf<ThemePaletteConfig>() }
 
     val systemDark = isSystemInDarkTheme()
     val darkTheme = when (settings.themeMode) {
@@ -143,7 +154,11 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
         ThemeMode.LIGHT -> false
         ThemeMode.SYSTEM -> systemDark
     }
-    val effectivePalette = settings.themePalettes ?: ThemePaletteConfig.defaultFor(darkTheme)
+    val effectivePalette = livePaletteDraft ?: settings.themePalettes ?: ThemePaletteConfig.defaultFor(darkTheme)
+
+    LaunchedEffect(selectedTab) {
+        rgbRegistry.activePageKey = selectedTab
+    }
 
     LaunchedEffect(settings.showDemoTab) {
         if (selectedTab !in visibleTabs) {
@@ -164,7 +179,12 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
     }
 
     LaunchedEffect(settings.rgbModeEnabled) {
-        if (!settings.rgbModeEnabled) rgbTarget = null
+        if (!settings.rgbModeEnabled) {
+            rgbTarget = null
+            showRgbPicker = false
+            livePaletteDraft = null
+            rgbUndoStack.clear()
+        }
     }
 
     LaunchedEffect(snackbarMessage) {
@@ -173,7 +193,12 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
         viewModel.clearSnackbar()
     }
 
-    SlowSoleTheme(themeMode = settings.themeMode, paletteConfig = settings.themePalettes) {
+    fun pushRgbUndoSnapshot() {
+        if (rgbUndoStack.size >= 25) rgbUndoStack.removeAt(0)
+        rgbUndoStack.add(effectivePalette)
+    }
+
+    SlowSoleTheme(themeMode = settings.themeMode, paletteConfig = effectivePalette) {
         val colors = slowSoleColors
         CompositionLocalProvider(LocalRgbRegistry provides rgbRegistry) {
             Box(
@@ -240,7 +265,9 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
                             .fillMaxSize()
                             .padding(innerPadding)
                     ) { page ->
-                        when (visibleTabs.getOrNull(page)) {
+                        val pageTab = visibleTabs.getOrNull(page)
+                        CompositionLocalProvider(LocalRgbPageKey provides pageTab) {
+                        when (pageTab) {
                             SlowSoleTab.COCKPIT -> DashboardScreen(
                                 drivingState = drivingState,
                                 demoState = demoState,
@@ -317,13 +344,28 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
 
                             null -> Unit
                         }
+                        }
                     }
                 }
 
+                // Pulsing highlight around all visible elements belonging to the currently edited field/group
+                if (settings.rgbModeEnabled) {
+                    RgbHighlightOverlay(
+                        selectedField = rgbTarget?.field,
+                        config = effectivePalette
+                    )
+                }
+
+                // Always active in RGB mode (even while the docked editor is open!) so tapping any other
+                // visible element switches the editor directly to it without closing/reopening.
                 RgbTouchOverlay(
-                    enabled = settings.rgbModeEnabled && rgbTarget == null,
-                    onFieldTap = { field, part ->
-                        rgbTarget = RgbEditorTarget(field, part)
+                    enabled = settings.rgbModeEnabled && !showRgbPicker,
+                    onFieldTap = { hit ->
+                        rgbTarget = RgbEditorTarget(
+                            field = hit.field,
+                            part = hit.part,
+                            dockAtTop = hit.tapYFraction > 0.58f
+                        )
                     },
                     onSwipeLeft = {
                         if (pagerState.currentPage < visibleTabs.lastIndex) {
@@ -342,6 +384,27 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
                 )
 
                 val editorTarget = rgbTarget
+                // Floating RGB Studio bar at top (hidden only while an editor sheet is docked at top)
+                if (settings.rgbModeEnabled && !(editorTarget != null && editorTarget.dockAtTop)) {
+                    RgbStudioTopBar(
+                        activeField = editorTarget?.field,
+                        canUndo = rgbUndoStack.isNotEmpty(),
+                        darkTheme = darkTheme,
+                        onOpenPicker = { showRgbPicker = true },
+                        onUndo = {
+                            if (rgbUndoStack.isNotEmpty()) {
+                                val previous = rgbUndoStack.removeAt(rgbUndoStack.lastIndex)
+                                livePaletteDraft = previous
+                                viewModel.setThemePalettes(previous)
+                            }
+                        },
+                        onExitAndSave = {
+                            livePaletteDraft?.let { viewModel.setThemePalettes(it) }
+                            viewModel.exitRgbMode()
+                        }
+                    )
+                }
+
                 if (settings.rgbModeEnabled && editorTarget != null) {
                     RgbFieldEditorDialog(
                         field = editorTarget.field,
@@ -349,8 +412,41 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
                         config = effectivePalette,
                         themeMode = settings.themeMode,
                         darkTheme = darkTheme,
-                        onSave = { viewModel.setThemePalettes(it) },
-                        onDismiss = { rgbTarget = null }
+                        dockAtTop = editorTarget.dockAtTop,
+                        onToggleDock = {
+                            rgbTarget = editorTarget.copy(dockAtTop = !editorTarget.dockAtTop)
+                        },
+                        onBeginEdit = { pushRgbUndoSnapshot() },
+                        onLiveChange = { livePaletteDraft = it },
+                        onCommit = {
+                            livePaletteDraft = it
+                            viewModel.setThemePalettes(it)
+                        },
+                        onDismiss = {
+                            livePaletteDraft?.let { viewModel.setThemePalettes(it) }
+                            rgbTarget = null
+                        }
+                    )
+                }
+
+                if (settings.rgbModeEnabled && showRgbPicker) {
+                    RgbFieldPickerSheet(
+                        config = effectivePalette,
+                        darkTheme = darkTheme,
+                        onSelectField = { chosenField ->
+                            showRgbPicker = false
+                            rgbTarget = RgbEditorTarget(
+                                field = chosenField,
+                                part = RgbPart.BACKGROUND,
+                                dockAtTop = false
+                            )
+                        },
+                        onApplyTheme = { chosenConfig ->
+                            pushRgbUndoSnapshot()
+                            livePaletteDraft = chosenConfig
+                            viewModel.setThemePalettes(chosenConfig)
+                        },
+                        onDismiss = { showRgbPicker = false }
                     )
                 }
             }
