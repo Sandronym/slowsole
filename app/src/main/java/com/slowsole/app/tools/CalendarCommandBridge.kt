@@ -182,8 +182,9 @@ object CalendarCommandParser {
  * Speed & accuracy optimizations:
  * - Observes the entire `CalendarContract.CONTENT_URI` tree (`notifyForDescendants = true`) for instant
  *   notifications from Samsung Calendar / Google Calendar.
- * - Hot-path scans ONLY the indexed single target day (`01.01.2030`) every 250 ms during active driving/demo
- *   (< 1 ms indexed SQLite range lookup, cached settings with zero DataStore reads per tick).
+ * - Hot-path scans ONLY the indexed single target day (`01.01.2030`) every 1 s during active driving/demo
+ *   (< 1 ms indexed SQLite range lookup, cached settings with zero DataStore reads per tick), while
+ *   the ContentObserver reacts instantaneously on writes.
  * - Secondary fallback sweep every 10 s catches any `[SlowSole]` event if Gemini ignored the fixed date.
  * - Silent confirmation: NO TTS voice message; displays a concise Hardfacts popup (~3 s) instead.
  */
@@ -273,8 +274,8 @@ class CalendarCommandBridge(
                 }
             }
             val modeLabel = when {
-                "live" in activeSources -> "Aktiv · 250-ms-Raster (Live-Fahrt)"
-                "demo" in activeSources -> "Aktiv · 250-ms-Raster (Demo)"
+                "live" in activeSources -> "Aktiv · 1-Sek.-Raster (Live-Fahrt)"
+                "demo" in activeSources -> "Aktiv · 1-Sek.-Raster (Demo)"
                 else -> "Aktiv"
             }
             _status.value = _status.value.copy(
@@ -490,7 +491,7 @@ class CalendarCommandBridge(
     }
 
     companion object {
-        private const val FAST_POLL_INTERVAL_MS = 250L
+        private const val FAST_POLL_INTERVAL_MS = 1_000L
         private const val FALLBACK_SWEEP_INTERVAL_MS = 10_000L
 
         fun hasCalendarReadPermission(context: Context): Boolean =
