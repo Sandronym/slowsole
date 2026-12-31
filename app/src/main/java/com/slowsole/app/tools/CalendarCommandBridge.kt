@@ -97,7 +97,7 @@ object CalendarCommandParser {
     const val GEMINI_INSTRUCTIONS_PROMPT_DE: String =
         "Wenn ich beim Autofahren einen Blitzer, ein Radar, eine Baustelle oder eine Tempolimit-Korrektur melde oder löschen möchte (z. B. „mobiler Blitzer vor 100 m für 100“, „fester Blitzer hier 50“, „Baustelle 80 für 2 km“, „Baustelle Ende“, „Schild 70 beginnt 200 m früher“, „lösche den letzten Blitzer“):\n" +
             "1. Stelle keine Rückfragen und öffne keine App.\n" +
-            "2. Erstelle sofort für JETZT (Dauer 5 Minuten) einen Kalendereintrag im Samsung Kalender (oder Google Kalender).\n" +
+            "2. Erstelle sofort einen Kalendereintrag im Samsung Kalender (oder Google Kalender) am 1. Januar 2030 um 03:00 Uhr (Dauer 5 Minuten), ausdrücklich OHNE Erinnerung/Benachrichtigung – niemals für heute oder jetzt.\n" +
             "3. Der Titel MUSS exakt mit [SlowSole] beginnen, gefolgt vom kurzen Befehl, z. B.:\n" +
             "   - [SlowSole] Mobiler Blitzer vor 100 m für 100 km/h\n" +
             "   - [SlowSole] Baustelle 80 für 2 km\n" +
@@ -231,6 +231,13 @@ class CalendarCommandBridge(
                 if (oldest != null) processedEventIds.remove(oldest)
             }
 
+            // Immediately purge reminders & delete the helper event first so the calendar app never
+            // displays or sounds a notification for it.
+            var deleted = false
+            if (settings.calendarBridgeAutoDelete && canWrite) {
+                deleted = deleteCalendarEvent(app, event.id)
+            }
+
             val resultMsg = if (CalendarCommandParser.isTestPingCommand(event.commandText)) {
                 val msg = "SlowSole Kalender-Brücke funktioniert einwandfrei."
                 if (settings.enableSound) {
@@ -244,11 +251,6 @@ class CalendarCommandBridge(
                     speakConfirmation = true
                 )
                 res.messageDe
-            }
-
-            var deleted = false
-            if (settings.calendarBridgeAutoDelete && canWrite) {
-                deleted = deleteCalendarEvent(app, event.id)
             }
 
             handled++
@@ -272,9 +274,6 @@ class CalendarCommandBridge(
 
     private fun queryCandidateEvents(context: Context): List<CalendarCommandEvent> {
         val nowMs = System.currentTimeMillis()
-        // Generous time window (-6h .. +48h) so Gemini rounding to next hour / tomorrow still matches immediately
-        val minStart = nowMs - 6L * 60L * 60L * 1000L
-        val maxStart = nowMs + 48L * 60L * 60L * 1000L
         val projection = arrayOf(
             CalendarContract.Events._ID,
             CalendarContract.Events.TITLE,
@@ -282,39 +281,75 @@ class CalendarCommandBridge(
             CalendarContract.Events.DTSTART,
             CalendarContract.Events.DELETED
         )
-        val selection = "(${CalendarContract.Events.DELETED} IS NULL OR ${CalendarContract.Events.DELETED} != 1) " +
-            "AND ${CalendarContract.Events.DTSTART} >= ? AND ${CalendarContract.Events.DTSTART} <= ?"
-        val selectionArgs = arrayOf(minStart.toString(), maxStart.toString())
+        // No DTSTART date restriction: Gemini creates silent helper events far in the future (e.g. 01.01.2030)
+        // so the Calendar app never fires a reminder sound or popup, while SlowSole consumes & deletes them immediately.
+        val targetedSelection =
+            "(${CalendarContract.Events.DELETED} IS NULL OR ${CalendarContract.Events.DELETED} != 1) AND (" +
+                "${CalendarContract.Events.TITLE} LIKE ? OR ${CalendarContract.Events.TITLE} LIKE ? OR " +
+                "${CalendarContract.Events.DESCRIPTION} LIKE ? OR ${CalendarContract.Events.DESCRIPTION} LIKE ?)"
+        val targetedArgs = arrayOf("%slowsole%", "%slow sole%", "%slowsole%", "%slow sole%")
 
+        val targetedResult = runCatching {
+            readEventsFromQuery(context, projection, targetedSelection, targetedArgs, "${CalendarContract.Events._ID} ASC", nowMs)
+        }
+        if (targetedResult.isSuccess) {
+            return targetedResult.getOrDefault(emptyList())
+        }
+
+        // Defensive fallback if a custom calendar provider rejects LIKE clauses
+        val fallbackSelection = "(${CalendarContract.Events.DELETED} IS NULL OR ${CalendarContract.Events.DELETED} != 1)"
+        return runCatching {
+            readEventsFromQuery(context, projection, fallbackSelection, null, "${CalendarContract.Events._ID} DESC", nowMs, limit = 60)
+        }.getOrDefault(emptyList())
+    }
+
+    private fun readEventsFromQuery(
+        context: Context,
+        projection: Array<String>,
+        selection: String,
+        selectionArgs: Array<String>?,
+        sortOrder: String,
+        fallbackNowMs: Long,
+        limit: Int = Int.MAX_VALUE
+    ): List<CalendarCommandEvent> {
         val results = ArrayList<CalendarCommandEvent>()
-        runCatching {
-            context.contentResolver.query(
-                CalendarContract.Events.CONTENT_URI,
-                projection,
-                selection,
-                selectionArgs,
-                "${CalendarContract.Events._ID} ASC"
-            )?.use { cursor ->
-                val idIdx = cursor.getColumnIndex(CalendarContract.Events._ID)
-                val titleIdx = cursor.getColumnIndex(CalendarContract.Events.TITLE)
-                val descIdx = cursor.getColumnIndex(CalendarContract.Events.DESCRIPTION)
-                val startIdx = cursor.getColumnIndex(CalendarContract.Events.DTSTART)
-                while (cursor.moveToNext()) {
-                    if (idIdx < 0) continue
-                    val id = cursor.getLong(idIdx)
-                    if (id in processedEventIds) continue
-                    val title = if (titleIdx >= 0) cursor.getString(titleIdx) else null
-                    val desc = if (descIdx >= 0) cursor.getString(descIdx) else null
-                    val cmd = CalendarCommandParser.extractSlowSoleCommand(title, desc) ?: continue
-                    val dtStart = if (startIdx >= 0) cursor.getLong(startIdx) else nowMs
-                    results.add(CalendarCommandEvent(id = id, commandText = cmd, dtStartMs = dtStart))
-                }
+        context.contentResolver.query(
+            CalendarContract.Events.CONTENT_URI,
+            projection,
+            selection,
+            selectionArgs,
+            sortOrder
+        )?.use { cursor ->
+            val idIdx = cursor.getColumnIndex(CalendarContract.Events._ID)
+            val titleIdx = cursor.getColumnIndex(CalendarContract.Events.TITLE)
+            val descIdx = cursor.getColumnIndex(CalendarContract.Events.DESCRIPTION)
+            val startIdx = cursor.getColumnIndex(CalendarContract.Events.DTSTART)
+            var scanned = 0
+            while (cursor.moveToNext() && scanned < limit) {
+                scanned++
+                if (idIdx < 0) continue
+                val id = cursor.getLong(idIdx)
+                if (id in processedEventIds) continue
+                val title = if (titleIdx >= 0) cursor.getString(titleIdx) else null
+                val desc = if (descIdx >= 0) cursor.getString(descIdx) else null
+                val cmd = CalendarCommandParser.extractSlowSoleCommand(title, desc) ?: continue
+                val dtStart = if (startIdx >= 0) cursor.getLong(startIdx) else fallbackNowMs
+                results.add(CalendarCommandEvent(id = id, commandText = cmd, dtStartMs = dtStart))
             }
         }
         return results
     }
 
     private fun deleteCalendarEvent(context: Context, eventId: Long): Boolean {
+        // 1) Remove any reminders attached to this helper event so no alarm can ever fire
+        runCatching {
+            context.contentResolver.delete(
+                CalendarContract.Reminders.CONTENT_URI,
+                "${CalendarContract.Reminders.EVENT_ID} = ?",
+                arrayOf(eventId.toString())
+            )
+        }
+        // 2) Delete the helper event itself immediately
         return runCatching {
             val deleteUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
             context.contentResolver.delete(deleteUri, null, null) > 0
@@ -322,7 +357,7 @@ class CalendarCommandBridge(
     }
 
     companion object {
-        private const val SAFETY_POLL_INTERVAL_MS = 2_500L
+        private const val SAFETY_POLL_INTERVAL_MS = 1_000L
 
         fun hasCalendarReadPermission(context: Context): Boolean =
             ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) ==

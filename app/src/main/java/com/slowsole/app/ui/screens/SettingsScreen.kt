@@ -347,8 +347,8 @@ private fun SettingsScreenContent(
             onClick = { activeDialog = SettingsDialog.CALENDAR_BRIDGE },
             info = InfoContent(
                 "OK Google über Kalender-Zwischenbote",
-                "Gemini legt bei „OK Google, Blitzer …“ oder „Baustelle 80 für 2 km“ einen 5-Min.-Termin mit Titel [SlowSole] … im Samsung- oder Google-Kalender an (funktioniert ohne Play-Entwicklerkonto und im Sperrbildschirm).\n\n" +
-                    "SlowSole liest während der Fahrt/Demo ausschließlich [SlowSole]-Einträge, aktiviert Blitzer/Baustelle/Schild-Korrektur sofort, löscht den Hilfstermin direkt wieder und bestätigt per Sprache."
+                "Gemini legt bei „OK Google, Blitzer …“ oder „Baustelle 80 für 2 km“ einen stillen Hilfstermin am 01.01.2030 (ohne Erinnerung) mit Titel [SlowSole] … im Samsung- oder Google-Kalender an.\n\n" +
+                    "Weil der Termin weit in der Zukunft liegt und sofort gelöscht wird, entsteht keinerlei Kalender-Benachrichtigung, kein Popup und kein Ton. Private Termine bleiben komplett unberührt."
             ),
             onInfo = { infoDialog = it }
         )
@@ -761,11 +761,11 @@ private fun SettingsScreenContent(
             title = "OK Google & Kalender",
             info = InfoContent(
                 "OK Google über Kalender-Zwischenbote",
-                "So klappt es am Samsung Galaxy S24 komplett freihändig im Sperrbildschirm:\n\n" +
-                    "1. Unten „Gemini-Anweisung kopieren“ tippen und in Gemini → Einstellungen → Anweisungen für Gemini (Gemerkte Infos) speichern.\n" +
+                "So klappt es am Samsung Galaxy S24 komplett freihändig und komplett lautlos (ohne Kalender-Benachrichtigung):\n\n" +
+                    "1. Unten „Gemini-Anweisung kopieren“ tippen und in Gemini → Einstellungen → Anweisungen für Gemini (Gemerkte Infos) speichern. Die Anweisung legt Hilfstermine auf den 01.01.2030 ohne Erinnerung – dadurch klingelt und blinkt der Kalender nie.\n" +
                     "2. In Gemini → Gemini auf dem Sperrbildschirm → „Ohne Entsperren verwenden“ aktivieren.\n" +
                     "3. Optional: In S24 Einstellungen → Sperrbildschirm → Extend Unlock → Vertrauenswürdige Geräte dein Autoradio-Bluetooth hinzufügen.\n" +
-                    "4. Hier Kalender-Zugriff erlauben – SlowSole liest nur [SlowSole]-Termine und löscht sie sofort nach dem Ausführen wieder."
+                    "4. Hier Kalender-Zugriff erlauben – SlowSole liest nur [SlowSole]-Termine und löscht sie (samt evtl. Erinnerungen) sofort wieder."
             ),
             onDismiss = { activeDialog = null },
             onInfo = { infoDialog = it }

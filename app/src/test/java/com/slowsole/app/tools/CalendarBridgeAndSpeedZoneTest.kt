@@ -60,6 +60,10 @@ class CalendarBridgeAndSpeedZoneTest {
         assertNull(CalendarCommandParser.extractSlowSoleCommand("Zahnarzttermin 15:00"))
         assertNull(CalendarCommandParser.extractSlowSoleCommand("Baustelle am Haus besichtigen"))
         assertNull(CalendarCommandParser.extractSlowSoleCommand("Meeting mit Team", "Bitte pünktlich sein"))
+
+        // Gemini instruction prompt must schedule silently in the far future (never "now") so Calendar never notifies
+        assertTrue(CalendarCommandParser.GEMINI_INSTRUCTIONS_PROMPT_DE.contains("2030"))
+        assertTrue(CalendarCommandParser.GEMINI_INSTRUCTIONS_PROMPT_DE.contains("OHNE Erinnerung"))
     }
 
     @Test
