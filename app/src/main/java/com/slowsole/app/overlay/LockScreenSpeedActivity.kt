@@ -286,6 +286,37 @@ private fun LockScreenSpeedContent(state: LockScreenSpeedState, onTap: () -> Uni
                 )
             }
         }
+
+        // Brief Hardfacts confirmation pill at the bottom of the lock screen (no TTS)
+        state.popupHeadline?.let { headline ->
+            val accent = if (state.popupIsError) Color(0xFFEF4444) else Color(0xFF22C55E)
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 24.dp, vertical = 40.dp)
+                    .background(Color(0xF20B1220), RoundedCornerShape(18.dp))
+                    .border(2.dp, accent, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = headline,
+                    color = Color.White,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                state.popupDetail?.takeIf { it.isNotBlank() }?.let { detail ->
+                    Text(
+                        text = detail,
+                        color = if (state.popupIsError) Color(0xFFFCA5A5) else Color(0xFFCBD5E1),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
     }
 }
 

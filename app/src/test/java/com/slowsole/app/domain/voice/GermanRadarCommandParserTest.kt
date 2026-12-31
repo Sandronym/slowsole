@@ -20,7 +20,7 @@ class GermanRadarCommandParserTest {
         val tts = parsed.buildGermanConfirmation(parsed.speedLimitKmh)
         assertTrue(tts.contains("Mobiler Blitzer"))
         assertTrue(tts.contains("100 Meter zurück"))
-        assertTrue(tts.contains("24 Stunden"))
+        assertFalse(tts.contains("24 Stunden"))
     }
 
     @Test

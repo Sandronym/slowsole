@@ -25,6 +25,7 @@ import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.slowsole.app.domain.model.SpeedLimitSignExtension
 import com.slowsole.app.domain.model.WarningEvaluation
@@ -98,6 +99,9 @@ data class LockScreenSpeedState(
     val speedLimitKmh: Int? = null,
     val signExtension: SpeedLimitSignExtension = SpeedLimitSignExtension.NONE,
     val activeSpeedZoneRemainingMeters: Int? = null,
+    val popupHeadline: String? = null,
+    val popupDetail: String? = null,
+    val popupIsError: Boolean = false,
     val level: WarningLevel = WarningLevel.NONE,
     val overspeedPercent: Int = 0,
     val radarDistanceMeters: Int? = null,
@@ -129,6 +133,9 @@ class WarningOverlayManager(private val context: Context) {
     private var signTextView: TextView? = null
     private var signExtensionBadgeView: TextView? = null
     private var speedTextView: TextView? = null
+
+    private var hardfactsPopupView: View? = null
+    private var hideHardfactsRunnable: Runnable? = null
 
     private var glowAnimator: ValueAnimator? = null
     private var currentRenderedMode: OverlayDisplayMode = OverlayDisplayMode.HIDDEN
@@ -259,8 +266,117 @@ class WarningOverlayManager(private val context: Context) {
         mainHandler.post {
             lastEvaluation = null
             hideInternal()
+            hideHardfactsPopupInternal()
             stopLockScreenSession()
         }
+    }
+
+    /**
+     * Shows a brief, silent Hardfacts confirmation pill (auto-dismissed after ~3 s) over any app
+     * and on the lock screen — zero TTS audio.
+     */
+    fun showHardfactsPopup(
+        headline: String,
+        detail: String,
+        isError: Boolean = false,
+        durationMs: Long = HARDFACTS_POPUP_DURATION_MS
+    ) {
+        mainHandler.post {
+            hideHardfactsRunnable?.let { mainHandler.removeCallbacks(it) }
+            val currentLock = _lockScreenState.value
+            if (currentLock.active) {
+                _lockScreenState.value = currentLock.copy(
+                    popupHeadline = headline,
+                    popupDetail = detail,
+                    popupIsError = isError
+                )
+            }
+
+            if (canDrawOverlays() && !(lastAlwaysOnDimmed && lockViewShowing)) {
+                showHardfactsOverlayWindow(headline, detail, isError)
+            } else if (!lockViewShowing) {
+                val toastText = if (detail.isNotBlank()) "$headline · $detail" else headline
+                Toast.makeText(context.applicationContext, toastText, Toast.LENGTH_SHORT).show()
+            }
+
+            val hideTask = Runnable {
+                hideHardfactsPopupInternal()
+                val cur = _lockScreenState.value
+                if (cur.popupHeadline != null || cur.popupDetail != null) {
+                    _lockScreenState.value = cur.copy(
+                        popupHeadline = null,
+                        popupDetail = null,
+                        popupIsError = false
+                    )
+                }
+            }
+            hideHardfactsRunnable = hideTask
+            mainHandler.postDelayed(hideTask, durationMs)
+        }
+    }
+
+    private fun showHardfactsOverlayWindow(headline: String, detail: String, isError: Boolean) {
+        hideHardfactsPopupInternal()
+        val accent = if (isError) Color.parseColor("#FFEF4444") else Color.parseColor("#FF22C55E")
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(Color.parseColor("#F20B1220"))
+                setStroke(dp(2), accent)
+            }
+            elevation = dp(12).toFloat()
+        }
+        val titleTv = TextView(context).apply {
+            text = headline
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        card.addView(titleTv)
+        if (detail.isNotBlank()) {
+            val detailTv = TextView(context).apply {
+                text = detail
+                setTextColor(if (isError) Color.parseColor("#FFFCA5A5") else Color.parseColor("#FFCBD5E1"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(0, dp(2), 0, 0)
+            }
+            card.addView(detailTv)
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = dp(96)
+        }
+        runCatching {
+            windowManager.addView(card, params)
+            hardfactsPopupView = card
+        }
+    }
+
+    private fun hideHardfactsPopupInternal() {
+        hideHardfactsRunnable?.let { mainHandler.removeCallbacks(it) }
+        hideHardfactsRunnable = null
+        hardfactsPopupView?.let { v ->
+            runCatching { windowManager.removeView(v) }
+        }
+        hardfactsPopupView = null
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -342,12 +458,16 @@ class WarningOverlayManager(private val context: Context) {
             return
         }
         ensureScreenReceiver()
+        val prevLock = _lockScreenState.value
         _lockScreenState.value = LockScreenSpeedState(
             active = true,
             speedKmh = evaluation.currentSpeedKmh.roundToInt(),
             speedLimitKmh = evaluation.speedLimitKmh,
             signExtension = evaluation.signExtension,
             activeSpeedZoneRemainingMeters = evaluation.activeSpeedZone?.remainingMeters?.roundToInt(),
+            popupHeadline = prevLock.popupHeadline,
+            popupDetail = prevLock.popupDetail,
+            popupIsError = prevLock.popupIsError,
             level = evaluation.level,
             overspeedPercent = evaluation.overspeedPercent.roundToInt(),
             radarDistanceMeters = evaluation.nearestRadar?.distanceMeters?.roundToInt(),
@@ -818,6 +938,7 @@ class WarningOverlayManager(private val context: Context) {
     }
 
     companion object {
+        private const val HARDFACTS_POPUP_DURATION_MS = 3_000L
         private const val WRAPPER_SIZE_DP = 240
         private const val CARD_SIZE_DP = 224
         private const val SCREEN_OFF_LAUNCH_DELAY_MS = 800L

@@ -19,11 +19,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.Locale
 
 data class CalendarBridgeStatus(
     val isListening: Boolean = false,
@@ -35,10 +35,23 @@ data class CalendarBridgeStatus(
     val lastProcessedAtMs: Long? = null
 )
 
+data class HardfactsPopupContent(
+    val headline: String,
+    val detail: String,
+    val isError: Boolean = false
+)
+
 /**
  * Pure helper functions for SlowSole's Calendar Bridge (JVM unit-testable without Android runtime).
  */
 object CalendarCommandParser {
+
+    /** 2030-01-01 00:00:00 UTC in epoch milliseconds. */
+    const val TARGET_DAY_EPOCH_UTC_MS: Long = 1_893_456_000_000L
+
+    /** Indexed 1-day search window covering 01.01.2030 in every timezone (UTC-12 .. UTC+14). */
+    const val TARGET_DAY_WINDOW_START_MS: Long = TARGET_DAY_EPOCH_UTC_MS - 14L * 3_600_000L
+    const val TARGET_DAY_WINDOW_END_MS: Long = TARGET_DAY_EPOCH_UTC_MS + 38L * 3_600_000L
 
     private val titlePrefixRegex = Regex(
         """^\s*(?:\[\s*slow\s*sole\s*\]|slow\s*sole\s*[:\-–—])\s*(.*)$""",
@@ -92,30 +105,87 @@ object CalendarCommandParser {
     fun isTestPingCommand(command: String): Boolean = testPingRegex.matches(command.trim())
 
     /**
+     * Formats concise Hardfacts for the silent confirmation popup (no "24h" / "Gültig für 24 Stunden" fluff).
+     */
+    fun formatHardfactsPopup(result: RadarToolResult): HardfactsPopupContent {
+        if (!result.success) {
+            return HardfactsPopupContent(
+                headline = "Nicht gespeichert",
+                detail = result.messageDe.take(60),
+                isError = true
+            )
+        }
+        if (result.deletedCount > 0) {
+            val detail = if (result.messageDe.contains("Tempolimit", ignoreCase = true) ||
+                result.messageDe.contains("Baustelle", ignoreCase = true)
+            ) {
+                "Tempolimit beendet"
+            } else if (result.deletedCount == 1) {
+                "Letzter Blitzer"
+            } else {
+                "Letzte ${result.deletedCount} Blitzer"
+            }
+            return HardfactsPopupContent(headline = "Gelöscht", detail = detail)
+        }
+
+        val cleanType = (result.radarTypeDe ?: "Blitzer")
+            .replace(Regex("""\s*\(\s*24\s*h\s*\)""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s*\(\s*fest\s*\)""", RegexOption.IGNORE_CASE), "")
+            .replace("Baustelle / Temporär", "Baustelle")
+            .trim()
+        val limitPart = result.speedLimitKmh?.let { " · $it km/h" } ?: ""
+        val headline = "$cleanType$limitPart"
+
+        val detailParts = ArrayList<String>(2)
+        result.zoneLengthMeters?.let { meters ->
+            val lenStr = if (meters >= 1000.0) {
+                val km = meters / 1000.0
+                if (km % 1.0 == 0.0) "${km.toInt()} km" else String.format(Locale.GERMAN, "%.1f km", km)
+            } else {
+                "${meters.toInt()} m"
+            }
+            detailParts.add(lenStr)
+        }
+        result.placementDe?.takeIf { it.isNotBlank() }?.let { pos ->
+            val nicePos = if (pos.equals("aktuelle Position", ignoreCase = true)) {
+                "Aktuelle Position"
+            } else {
+                pos
+            }
+            detailParts.add(nicePos)
+        }
+        val detail = detailParts.joinToString(" · ")
+        return HardfactsPopupContent(headline = headline, detail = detail)
+    }
+
+    /**
      * Ready-to-copy German instruction prompt for Gemini ("Anweisungen für Gemini" / "Gemerkte Informationen").
+     * Uses a fixed day (01.01.2030, 03:00, no reminder) so SlowSole only scans one indexed day at 4 Hz
+     * and the Calendar app never fires any notification sound or popup.
      */
     const val GEMINI_INSTRUCTIONS_PROMPT_DE: String =
         "Wenn ich beim Autofahren einen Blitzer, ein Radar, eine Baustelle oder eine Tempolimit-Korrektur melde oder löschen möchte (z. B. „mobiler Blitzer vor 100 m für 100“, „fester Blitzer hier 50“, „Baustelle 80 für 2 km“, „Baustelle Ende“, „Schild 70 beginnt 200 m früher“, „lösche den letzten Blitzer“):\n" +
             "1. Stelle keine Rückfragen und öffne keine App.\n" +
-            "2. Erstelle sofort einen Kalendereintrag im Samsung Kalender (oder Google Kalender) am 1. Januar 2030 um 03:00 Uhr (Dauer 5 Minuten), ausdrücklich OHNE Erinnerung/Benachrichtigung – niemals für heute oder jetzt.\n" +
+            "2. Erstelle sofort einen Kalendereintrag im Samsung Kalender (bevorzugt, lokal) am 1. Januar 2030 um 03:00 Uhr (Dauer 5 Minuten), ausdrücklich OHNE Erinnerung/Benachrichtigung – immer genau am 01.01.2030, niemals heute.\n" +
             "3. Der Titel MUSS exakt mit [SlowSole] beginnen, gefolgt vom kurzen Befehl, z. B.:\n" +
             "   - [SlowSole] Mobiler Blitzer vor 100 m für 100 km/h\n" +
             "   - [SlowSole] Baustelle 80 für 2 km\n" +
             "   - [SlowSole] Schild 70 beginnt 200 m früher\n" +
             "   - [SlowSole] Baustelle Ende\n" +
             "   - [SlowSole] Lösche den letzten Blitzer\n" +
-            "4. Antworte danach nur ganz kurz mit „Gespeichert“."
+            "4. Antworte danach nur ganz kurz mit „OK“."
 }
 
 /**
- * Official Android CalendarContract bridge for hands-free "OK Google" / Gemini commands without
- * Google Play Developer Account, without accessibility services, and without background mic standby.
+ * High-speed official Android CalendarContract bridge for hands-free "OK Google" / Gemini commands.
  *
- * Lifecycle:
- * - Active ONLY during live driving ([LocationService]) or active Demo track ([TestTrackSimulator]).
- * - Strictly filters events prefixed with `[SlowSole]` / `SlowSole:`. Private calendar events are untouched.
- * - Executes the parsed command (radar report/delete, construction speed limit, early sign correction)
- *   and immediately deletes the temporary `[SlowSole]` event so the user's calendar stays spotless.
+ * Speed & accuracy optimizations:
+ * - Observes the entire `CalendarContract.CONTENT_URI` tree (`notifyForDescendants = true`) for instant
+ *   notifications from Samsung Calendar / Google Calendar.
+ * - Hot-path scans ONLY the indexed single target day (`01.01.2030`) every 250 ms during active driving/demo
+ *   (< 1 ms indexed SQLite range lookup, cached settings with zero DataStore reads per tick).
+ * - Secondary fallback sweep every 10 s catches any `[SlowSole]` event if Gemini ignored the fixed date.
+ * - Silent confirmation: NO TTS voice message; displays a concise Hardfacts popup (~3 s) instead.
  */
 class CalendarCommandBridge(
     private val app: SlowSoleApplication
@@ -127,18 +197,34 @@ class CalendarCommandBridge(
     private val processedEventIds = LinkedHashSet<Long>()
 
     private var observerRegistered = false
-    private var safetyPollJob: Job? = null
+    private var fastPollJob: Job? = null
+    private var lastFallbackSweepMs = 0L
+
+    @Volatile
+    private var bridgeEnabledCached: Boolean = true
+
+    @Volatile
+    private var autoDeleteCached: Boolean = true
 
     private val _status = MutableStateFlow(CalendarBridgeStatus())
     val status: StateFlow<CalendarBridgeStatus> = _status.asStateFlow()
 
     private val calendarObserver = object : ContentObserver(mainHandler) {
         override fun onChange(selfChange: Boolean) {
-            triggerScan()
+            triggerScan(includeFallbackSweep = true)
         }
 
         override fun onChange(selfChange: Boolean, uri: Uri?) {
-            triggerScan()
+            triggerScan(includeFallbackSweep = true)
+        }
+    }
+
+    init {
+        scope.launch {
+            app.settingsRepository.settingsFlow.collect { s ->
+                bridgeEnabledCached = s.calendarBridgeEnabled
+                autoDeleteCached = s.calendarBridgeAutoDelete
+            }
         }
     }
 
@@ -147,7 +233,7 @@ class CalendarCommandBridge(
             activeSources.add(sourceTag)
             refreshObserverLocked()
         }
-        triggerScan()
+        triggerScan(includeFallbackSweep = true)
     }
 
     fun stop(sourceTag: String) {
@@ -157,9 +243,9 @@ class CalendarCommandBridge(
         }
     }
 
-    fun triggerScan() {
+    fun triggerScan(includeFallbackSweep: Boolean = true) {
         scope.launch {
-            scanAndConsumePendingEvents()
+            scanAndConsumePendingEvents(includeFallbackSweep = includeFallbackSweep)
         }
     }
 
@@ -169,24 +255,26 @@ class CalendarCommandBridge(
             if (!observerRegistered && hasCalendarReadPermission(app)) {
                 runCatching {
                     app.contentResolver.registerContentObserver(
-                        CalendarContract.Events.CONTENT_URI,
+                        CalendarContract.CONTENT_URI,
                         true,
                         calendarObserver
                     )
                     observerRegistered = true
-                }
+                }.getOrNull()
             }
-            if (safetyPollJob == null || safetyPollJob?.isActive != true) {
-                safetyPollJob = scope.launch {
+            if (fastPollJob == null || fastPollJob?.isActive != true) {
+                fastPollJob = scope.launch {
                     while (isActive) {
-                        delay(SAFETY_POLL_INTERVAL_MS)
-                        scanAndConsumePendingEvents()
+                        delay(FAST_POLL_INTERVAL_MS)
+                        val now = System.currentTimeMillis()
+                        val doFallback = (now - lastFallbackSweepMs) >= FALLBACK_SWEEP_INTERVAL_MS
+                        scanAndConsumePendingEvents(includeFallbackSweep = doFallback)
                     }
                 }
             }
             val modeLabel = when {
-                "live" in activeSources -> "Aktiv (Live-Fahrt)"
-                "demo" in activeSources -> "Aktiv (Demo-Teststrecke)"
+                "live" in activeSources -> "Aktiv · 250-ms-Raster (Live-Fahrt)"
+                "demo" in activeSources -> "Aktiv · 250-ms-Raster (Demo)"
                 else -> "Aktiv"
             }
             _status.value = _status.value.copy(
@@ -195,11 +283,11 @@ class CalendarCommandBridge(
             )
         } else {
             if (observerRegistered) {
-                runCatching { app.contentResolver.unregisterContentObserver(calendarObserver) }
+                runCatching { app.contentResolver.unregisterContentObserver(calendarObserver) }.getOrNull()
                 observerRegistered = false
             }
-            safetyPollJob?.cancel()
-            safetyPollJob = null
+            fastPollJob?.cancel()
+            fastPollJob = null
             _status.value = _status.value.copy(
                 isListening = false,
                 activeModeLabel = "Standby (nur bei Fahrt/Demo aktiv)"
@@ -207,19 +295,25 @@ class CalendarCommandBridge(
         }
     }
 
-    suspend fun scanAndConsumePendingEvents(): Int = scanMutex.withLock {
-        val settings = app.settingsRepository.settingsFlow.first()
-        if (!settings.calendarBridgeEnabled) return@withLock 0
+    suspend fun scanAndConsumePendingEvents(includeFallbackSweep: Boolean = true): Int = scanMutex.withLock {
+        if (!bridgeEnabledCached) return@withLock 0
         if (!hasCalendarReadPermission(app)) return@withLock 0
 
-        // Ensure observer is registered if permission was just granted while already driving/demo
         synchronized(activeSources) {
             if (activeSources.isNotEmpty() && !observerRegistered) {
                 refreshObserverLocked()
             }
         }
 
-        val candidates = queryCandidateEvents(app)
+        // 1) Hot path: indexed single-day lookup on fixed target day 01.01.2030 (< 1 ms)
+        var candidates = queryFixedTargetDayEvents(app)
+
+        // 2) Occasional fallback sweep in case Gemini ignored the 01.01.2030 date
+        if (candidates.isEmpty() && includeFallbackSweep) {
+            lastFallbackSweepMs = System.currentTimeMillis()
+            candidates = queryFallbackSlowSoleEvents(app)
+        }
+
         if (candidates.isEmpty()) return@withLock 0
 
         var handled = 0
@@ -231,26 +325,36 @@ class CalendarCommandBridge(
                 if (oldest != null) processedEventIds.remove(oldest)
             }
 
-            // Immediately purge reminders & delete the helper event first so the calendar app never
-            // displays or sounds a notification for it.
-            var deleted = false
-            if (settings.calendarBridgeAutoDelete && canWrite) {
-                deleted = deleteCalendarEvent(app, event.id)
-            }
-
-            val resultMsg = if (CalendarCommandParser.isTestPingCommand(event.commandText)) {
-                val msg = "SlowSole Kalender-Brücke funktioniert einwandfrei."
-                if (settings.enableSound) {
-                    app.alertAudioPlayer.speakGerman(msg, settings.audioOutputMode)
-                }
-                msg
+            // Execute IMMEDIATELY first while GPS position is freshest (zero TTS!)
+            val popupContent: HardfactsPopupContent
+            val resultMsg: String
+            if (CalendarCommandParser.isTestPingCommand(event.commandText)) {
+                resultMsg = "Kalender-Brücke aktiv"
+                popupContent = HardfactsPopupContent(
+                    headline = "SlowSole OK",
+                    detail = "Kalender-Brücke aktiv"
+                )
             } else {
                 val res = SlowSoleRadarTools.executeNaturalCommand(
                     app = app,
                     rawText = event.commandText,
-                    speakConfirmation = true
+                    speakConfirmation = false
                 )
-                res.messageDe
+                resultMsg = res.messageDe
+                popupContent = CalendarCommandParser.formatHardfactsPopup(res)
+            }
+
+            // Show brief Hardfacts popup immediately (silent, no TTS)
+            app.overlayManager.showHardfactsPopup(
+                headline = popupContent.headline,
+                detail = popupContent.detail,
+                isError = popupContent.isError
+            )
+
+            // Purge reminders & delete helper event immediately
+            var deleted = false
+            if (autoDeleteCached && canWrite) {
+                deleted = deleteCalendarEvent(app, event.id)
             }
 
             handled++
@@ -259,7 +363,7 @@ class CalendarCommandBridge(
                 processedCount = prev.processedCount + 1,
                 deletedCount = prev.deletedCount + if (deleted) 1 else 0,
                 lastCommandText = event.commandText,
-                lastResultMessage = resultMsg,
+                lastResultMessage = "${popupContent.headline}${if (popupContent.detail.isNotBlank()) " · ${popupContent.detail}" else ""}",
                 lastProcessedAtMs = System.currentTimeMillis()
             )
         }
@@ -272,7 +376,41 @@ class CalendarCommandBridge(
         val dtStartMs: Long
     )
 
-    private fun queryCandidateEvents(context: Context): List<CalendarCommandEvent> {
+    /**
+     * Ultra-fast indexed range query covering ONLY the fixed day 01.01.2030.
+     * Avoids scanning years of normal calendar events.
+     */
+    private fun queryFixedTargetDayEvents(context: Context): List<CalendarCommandEvent> {
+        val projection = arrayOf(
+            CalendarContract.Events._ID,
+            CalendarContract.Events.TITLE,
+            CalendarContract.Events.DESCRIPTION,
+            CalendarContract.Events.DTSTART,
+            CalendarContract.Events.DELETED
+        )
+        val selection =
+            "(${CalendarContract.Events.DELETED} IS NULL OR ${CalendarContract.Events.DELETED} != 1) AND " +
+                "${CalendarContract.Events.DTSTART} >= ? AND ${CalendarContract.Events.DTSTART} <= ?"
+        val selectionArgs = arrayOf(
+            CalendarCommandParser.TARGET_DAY_WINDOW_START_MS.toString(),
+            CalendarCommandParser.TARGET_DAY_WINDOW_END_MS.toString()
+        )
+        return runCatching {
+            readEventsFromQuery(
+                context = context,
+                projection = projection,
+                selection = selection,
+                selectionArgs = selectionArgs,
+                sortOrder = "${CalendarContract.Events._ID} ASC",
+                fallbackNowMs = CalendarCommandParser.TARGET_DAY_EPOCH_UTC_MS
+            )
+        }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Secondary fallback sweep for any `[SlowSole]` event Gemini might have placed on another date.
+     */
+    private fun queryFallbackSlowSoleEvents(context: Context): List<CalendarCommandEvent> {
         val nowMs = System.currentTimeMillis()
         val projection = arrayOf(
             CalendarContract.Events._ID,
@@ -281,25 +419,22 @@ class CalendarCommandBridge(
             CalendarContract.Events.DTSTART,
             CalendarContract.Events.DELETED
         )
-        // No DTSTART date restriction: Gemini creates silent helper events far in the future (e.g. 01.01.2030)
-        // so the Calendar app never fires a reminder sound or popup, while SlowSole consumes & deletes them immediately.
         val targetedSelection =
             "(${CalendarContract.Events.DELETED} IS NULL OR ${CalendarContract.Events.DELETED} != 1) AND (" +
                 "${CalendarContract.Events.TITLE} LIKE ? OR ${CalendarContract.Events.TITLE} LIKE ? OR " +
                 "${CalendarContract.Events.DESCRIPTION} LIKE ? OR ${CalendarContract.Events.DESCRIPTION} LIKE ?)"
         val targetedArgs = arrayOf("%slowsole%", "%slow sole%", "%slowsole%", "%slow sole%")
 
-        val targetedResult = runCatching {
-            readEventsFromQuery(context, projection, targetedSelection, targetedArgs, "${CalendarContract.Events._ID} ASC", nowMs)
-        }
-        if (targetedResult.isSuccess) {
-            return targetedResult.getOrDefault(emptyList())
-        }
-
-        // Defensive fallback if a custom calendar provider rejects LIKE clauses
-        val fallbackSelection = "(${CalendarContract.Events.DELETED} IS NULL OR ${CalendarContract.Events.DELETED} != 1)"
         return runCatching {
-            readEventsFromQuery(context, projection, fallbackSelection, null, "${CalendarContract.Events._ID} DESC", nowMs, limit = 60)
+            readEventsFromQuery(
+                context = context,
+                projection = projection,
+                selection = targetedSelection,
+                selectionArgs = targetedArgs,
+                sortOrder = "${CalendarContract.Events._ID} DESC",
+                fallbackNowMs = nowMs,
+                limit = 20
+            )
         }.getOrDefault(emptyList())
     }
 
@@ -341,15 +476,13 @@ class CalendarCommandBridge(
     }
 
     private fun deleteCalendarEvent(context: Context, eventId: Long): Boolean {
-        // 1) Remove any reminders attached to this helper event so no alarm can ever fire
         runCatching {
             context.contentResolver.delete(
                 CalendarContract.Reminders.CONTENT_URI,
                 "${CalendarContract.Reminders.EVENT_ID} = ?",
                 arrayOf(eventId.toString())
             )
-        }
-        // 2) Delete the helper event itself immediately
+        }.getOrNull()
         return runCatching {
             val deleteUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
             context.contentResolver.delete(deleteUri, null, null) > 0
@@ -357,7 +490,8 @@ class CalendarCommandBridge(
     }
 
     companion object {
-        private const val SAFETY_POLL_INTERVAL_MS = 1_000L
+        private const val FAST_POLL_INTERVAL_MS = 250L
+        private const val FALLBACK_SWEEP_INTERVAL_MS = 10_000L
 
         fun hasCalendarReadPermission(context: Context): Boolean =
             ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) ==

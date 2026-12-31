@@ -61,9 +61,40 @@ class CalendarBridgeAndSpeedZoneTest {
         assertNull(CalendarCommandParser.extractSlowSoleCommand("Baustelle am Haus besichtigen"))
         assertNull(CalendarCommandParser.extractSlowSoleCommand("Meeting mit Team", "Bitte pünktlich sein"))
 
-        // Gemini instruction prompt must schedule silently in the far future (never "now") so Calendar never notifies
+        // Gemini instruction prompt must schedule silently on fixed day 01.01.2030 (never "now") so Calendar never notifies
         assertTrue(CalendarCommandParser.GEMINI_INSTRUCTIONS_PROMPT_DE.contains("2030"))
         assertTrue(CalendarCommandParser.GEMINI_INSTRUCTIONS_PROMPT_DE.contains("OHNE Erinnerung"))
+
+        // Hardfacts popup formatting: concise facts only, zero "24h" / "24 Stunden" fluff
+        val mobilePopup = CalendarCommandParser.formatHardfactsPopup(
+            RadarToolResult(
+                success = true,
+                messageDe = "Mobiler Blitzer 100 Meter zurück für Tempo 100 gespeichert.",
+                radarTypeDe = "Mobiler Blitzer (24h)",
+                placementDe = "100 m zurück",
+                speedLimitKmh = 100,
+                driveMode = "live"
+            )
+        )
+        assertEquals("Mobiler Blitzer · 100 km/h", mobilePopup.headline)
+        assertEquals("100 m zurück", mobilePopup.detail)
+        assertFalse(mobilePopup.headline.contains("24"))
+        assertFalse(mobilePopup.detail.contains("24"))
+
+        val constructionPopup = CalendarCommandParser.formatHardfactsPopup(
+            RadarToolResult(
+                success = true,
+                messageDe = "Baustelle Tempo 80 ab hier für 2 Kilometer aktiviert.",
+                radarTypeDe = "Baustelle / Temporär (24h)",
+                placementDe = "aktuelle Position",
+                speedLimitKmh = 80,
+                zoneLengthMeters = 2000.0,
+                driveMode = "live"
+            )
+        )
+        assertEquals("Baustelle · 80 km/h", constructionPopup.headline)
+        assertEquals("2 km · Aktuelle Position", constructionPopup.detail)
+        assertFalse(constructionPopup.headline.contains("24"))
     }
 
     @Test

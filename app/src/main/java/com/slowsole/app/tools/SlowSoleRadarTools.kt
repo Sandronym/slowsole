@@ -26,6 +26,7 @@ data class RadarToolResult(
     val radarTypeDe: String? = null,
     val placementDe: String? = null,
     val speedLimitKmh: Int? = null,
+    val zoneLengthMeters: Double? = null,
     val expiresInHours: Int? = null,
     val deletedCount: Int = 0,
     val driveMode: String = "inactive"
@@ -322,6 +323,7 @@ object SlowSoleRadarTools {
                             radarTypeDe = newestZone?.kind?.displayNameDe,
                             placementDe = placementLabel,
                             speedLimitKmh = newestZone?.speedLimitKmh ?: parsed.speedLimitKmh,
+                            zoneLengthMeters = newestZone?.lengthMeters ?: parsed.zoneLengthMeters,
                             expiresInHours = expiresHours,
                             deletedCount = 0,
                             driveMode = "demo"
@@ -391,6 +393,7 @@ object SlowSoleRadarTools {
                                 radarTypeDe = zoneRes.zone.kind.displayNameDe,
                                 placementDe = placementLabel,
                                 speedLimitKmh = zoneRes.zone.speedLimitKmh,
+                                zoneLengthMeters = zoneRes.zone.lengthMeters,
                                 expiresInHours = expiresHours,
                                 deletedCount = 0,
                                 driveMode = "live"

@@ -86,10 +86,10 @@ data class ParsedRadarCommand(
         }
         return when (kind) {
             SpeedLimitZoneKind.TEMPORARY_CONSTRUCTION ->
-                "Baustelle Tempo $effectiveLimitKmh $posText für $lengthText aktiviert. Gültig für 24 Stunden."
+                "Baustelle Tempo $effectiveLimitKmh $posText für $lengthText aktiviert."
             SpeedLimitZoneKind.FIXED_CORRECTION -> {
                 val osmPart = if (osmUploadEnabled) " und an OpenStreetMap gemeldet." else "."
-                "Schild-Korrektur Tempo $effectiveLimitKmh $posText für $lengthText dauerhaft gespeichert$osmPart"
+                "Schild-Korrektur Tempo $effectiveLimitKmh $posText für $lengthText gespeichert$osmPart"
             }
         }
     }
@@ -107,12 +107,12 @@ data class ParsedRadarCommand(
             is RadarPlacementOffset.AheadMeters -> "${p.meters.toInt()} Meter voraus"
         }
         val speedText = effectiveSpeedLimitKmh?.let { " für Tempo $it" } ?: ""
-        val ttlText = when {
-            radarType == RadarType.MOBILE -> ". Gültig für 24 Stunden."
+        val suffix = when {
+            radarType == RadarType.MOBILE -> "."
             osmUploadEnabled -> ". Lokal aktiv und an OpenStreetMap übermittelt."
             else -> "."
         }
-        return "$typeText $posText$speedText gespeichert$ttlText"
+        return "$typeText $posText$speedText gespeichert$suffix"
     }
 }
 
