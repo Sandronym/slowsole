@@ -10,12 +10,16 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.slowsole.app.domain.model.GeoPoint
 import com.slowsole.app.domain.model.OsmSyncStatus
 import com.slowsole.app.domain.model.RadarCamera
 import com.slowsole.app.domain.model.RadarSource
 import com.slowsole.app.domain.model.RadarType
 import com.slowsole.app.domain.model.RoadSpeedSegment
+import com.slowsole.app.domain.model.SpeedLimitZone
+import com.slowsole.app.domain.model.SpeedLimitZoneKind
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "radar_cameras")
@@ -129,6 +133,71 @@ data class TileCacheEntity(
     val roadCount: Int
 )
 
+@Entity(tableName = "speed_limit_zones")
+data class SpeedLimitZoneEntity(
+    @PrimaryKey val id: String,
+    val startLat: Double,
+    val startLon: Double,
+    val endLat: Double,
+    val endLon: Double,
+    val headingDegrees: Float?,
+    val lengthMeters: Double,
+    val speedLimitKmh: Int,
+    val kind: String,
+    val source: String,
+    val label: String?,
+    val tileKey: String,
+    val createdAtMs: Long,
+    val expiresAtMs: Long?,
+    val osmSyncStatus: String,
+    val osmNoteId: Long?,
+    val osmSyncMessage: String?
+) {
+    fun toDomain(): SpeedLimitZone = SpeedLimitZone(
+        id = id,
+        startLat = startLat,
+        startLon = startLon,
+        endLat = endLat,
+        endLon = endLon,
+        headingDegrees = headingDegrees,
+        lengthMeters = lengthMeters,
+        speedLimitKmh = speedLimitKmh,
+        kind = runCatching { SpeedLimitZoneKind.valueOf(kind) }
+            .getOrDefault(SpeedLimitZoneKind.TEMPORARY_CONSTRUCTION),
+        source = runCatching { RadarSource.valueOf(source) }.getOrDefault(RadarSource.USER_MOBILE_24H),
+        label = label,
+        createdAtMs = createdAtMs,
+        expiresAtMs = expiresAtMs,
+        osmSyncStatus = runCatching { OsmSyncStatus.valueOf(osmSyncStatus) }
+            .getOrDefault(OsmSyncStatus.NOT_APPLICABLE),
+        osmNoteId = osmNoteId,
+        osmSyncMessage = osmSyncMessage
+    )
+
+    companion object {
+        fun fromDomain(zone: SpeedLimitZone, tileKey: String): SpeedLimitZoneEntity =
+            SpeedLimitZoneEntity(
+                id = zone.id,
+                startLat = zone.startLat,
+                startLon = zone.startLon,
+                endLat = zone.endLat,
+                endLon = zone.endLon,
+                headingDegrees = zone.headingDegrees,
+                lengthMeters = zone.lengthMeters,
+                speedLimitKmh = zone.speedLimitKmh,
+                kind = zone.kind.name,
+                source = zone.source.name,
+                label = zone.label,
+                tileKey = tileKey,
+                createdAtMs = zone.createdAtMs,
+                expiresAtMs = zone.expiresAtMs,
+                osmSyncStatus = zone.osmSyncStatus.name,
+                osmNoteId = zone.osmNoteId,
+                osmSyncMessage = zone.osmSyncMessage
+            )
+    }
+}
+
 @Dao
 interface RadarCameraDao {
     @Query("SELECT * FROM radar_cameras WHERE expiresAtMs IS NULL OR expiresAtMs > :nowMs ORDER BY createdAtMs DESC")
@@ -200,22 +269,85 @@ interface TileCacheDao {
     suspend fun deleteAll()
 }
 
+@Dao
+interface SpeedLimitZoneDao {
+    @Query("SELECT * FROM speed_limit_zones ORDER BY createdAtMs DESC")
+    fun observeAllZones(): Flow<List<SpeedLimitZoneEntity>>
+
+    @Query("SELECT * FROM speed_limit_zones WHERE tileKey IN (:tileKeys) AND (expiresAtMs IS NULL OR expiresAtMs > :nowMs)")
+    suspend fun getActiveZonesInTiles(tileKeys: List<String>, nowMs: Long): List<SpeedLimitZoneEntity>
+
+    @Query("SELECT * FROM speed_limit_zones WHERE expiresAtMs IS NULL OR expiresAtMs > :nowMs ORDER BY createdAtMs DESC")
+    suspend fun getAllActiveZones(nowMs: Long): List<SpeedLimitZoneEntity>
+
+    @Query("SELECT * FROM speed_limit_zones WHERE osmSyncStatus IN ('PENDING', 'FAILED') AND kind = 'FIXED_CORRECTION'")
+    suspend fun getPendingOsmZoneSubmissions(): List<SpeedLimitZoneEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(zone: SpeedLimitZoneEntity)
+
+    @Query("DELETE FROM speed_limit_zones WHERE expiresAtMs IS NOT NULL AND expiresAtMs <= :nowMs")
+    suspend fun deleteExpiredZones(nowMs: Long): Int
+
+    @Query("DELETE FROM speed_limit_zones WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query(
+        "UPDATE speed_limit_zones SET osmSyncStatus = :status, osmNoteId = :noteId, osmSyncMessage = :message WHERE id = :id"
+    )
+    suspend fun updateOsmSyncStatus(id: String, status: String, noteId: Long?, message: String?)
+}
+
 @Database(
-    entities = [RadarCameraEntity::class, RoadSegmentEntity::class, TileCacheEntity::class],
-    version = 1,
+    entities = [
+        RadarCameraEntity::class,
+        RoadSegmentEntity::class,
+        TileCacheEntity::class,
+        SpeedLimitZoneEntity::class
+    ],
+    version = 2,
     exportSchema = false
 )
 abstract class SlowSoleDatabase : RoomDatabase() {
     abstract fun radarCameraDao(): RadarCameraDao
     abstract fun roadSegmentDao(): RoadSegmentDao
     abstract fun tileCacheDao(): TileCacheDao
+    abstract fun speedLimitZoneDao(): SpeedLimitZoneDao
 
     companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS speed_limit_zones (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        startLat REAL NOT NULL,
+                        startLon REAL NOT NULL,
+                        endLat REAL NOT NULL,
+                        endLon REAL NOT NULL,
+                        headingDegrees REAL,
+                        lengthMeters REAL NOT NULL,
+                        speedLimitKmh INTEGER NOT NULL,
+                        kind TEXT NOT NULL,
+                        source TEXT NOT NULL,
+                        label TEXT,
+                        tileKey TEXT NOT NULL,
+                        createdAtMs INTEGER NOT NULL,
+                        expiresAtMs INTEGER,
+                        osmSyncStatus TEXT NOT NULL,
+                        osmNoteId INTEGER,
+                        osmSyncMessage TEXT
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun build(context: Context): SlowSoleDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 SlowSoleDatabase::class.java,
                 "slowsole_radar.db"
-            ).build()
+            ).addMigrations(MIGRATION_1_2).build()
     }
 }

@@ -26,6 +26,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
+import com.slowsole.app.domain.model.SpeedLimitSignExtension
 import com.slowsole.app.domain.model.WarningEvaluation
 import com.slowsole.app.domain.model.WarningLevel
 import com.slowsole.app.ui.theme.SignPalette
@@ -95,6 +96,8 @@ data class LockScreenSpeedState(
     val active: Boolean = false,
     val speedKmh: Int = 0,
     val speedLimitKmh: Int? = null,
+    val signExtension: SpeedLimitSignExtension = SpeedLimitSignExtension.NONE,
+    val activeSpeedZoneRemainingMeters: Int? = null,
     val level: WarningLevel = WarningLevel.NONE,
     val overspeedPercent: Int = 0,
     val radarDistanceMeters: Int? = null,
@@ -124,6 +127,7 @@ class WarningOverlayManager(private val context: Context) {
     private var statusPillView: TextView? = null
     private var signBadgeContainer: FrameLayout? = null
     private var signTextView: TextView? = null
+    private var signExtensionBadgeView: TextView? = null
     private var speedTextView: TextView? = null
 
     private var glowAnimator: ValueAnimator? = null
@@ -342,6 +346,8 @@ class WarningOverlayManager(private val context: Context) {
             active = true,
             speedKmh = evaluation.currentSpeedKmh.roundToInt(),
             speedLimitKmh = evaluation.speedLimitKmh,
+            signExtension = evaluation.signExtension,
+            activeSpeedZoneRemainingMeters = evaluation.activeSpeedZone?.remainingMeters?.roundToInt(),
             level = evaluation.level,
             overspeedPercent = evaluation.overspeedPercent.roundToInt(),
             radarDistanceMeters = evaluation.nearestRadar?.distanceMeters?.roundToInt(),
@@ -503,6 +509,22 @@ class WarningOverlayManager(private val context: Context) {
             statusPillView?.setTextColor(Color.parseColor("#FFFEF08A"))
         }
 
+        // Sign extension badge (BAUSTELLE / KORREKTUR) directly below the round sign
+        val ext = evaluation.signExtension
+        if (ext != SpeedLimitSignExtension.NONE) {
+            signExtensionBadgeView?.visibility = View.VISIBLE
+            signExtensionBadgeView?.text = ext.shortBadgeDe
+            val isConstruction = ext == SpeedLimitSignExtension.CONSTRUCTION
+            signExtensionBadgeView?.setTextColor(if (isConstruction) Color.BLACK else Color.WHITE)
+            signExtensionBadgeView?.background = GradientDrawable().apply {
+                cornerRadius = dp(6).toFloat()
+                setColor(if (isConstruction) Color.parseColor("#FFFACC15") else Color.parseColor("#FF2563EB"))
+                setStroke(dp(1), if (isConstruction) Color.parseColor("#FF111827") else Color.parseColor("#FF93C5FD"))
+            }
+        } else {
+            signExtensionBadgeView?.visibility = View.GONE
+        }
+
         // Current speed directly beneath the sign in crisp white, matching LockScreenSpeedActivity.
         speedTextView?.text = "${evaluation.currentSpeedKmh.roundToInt()} km/h"
         speedTextView?.setTextColor(Color.WHITE)
@@ -595,12 +617,30 @@ class WarningOverlayManager(private val context: Context) {
         }
         signCircle.addView(signLabel)
 
+        val extBadge = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            maxLines = 1
+            includeFontPadding = false
+            setPadding(dp(8), dp(2), dp(8), dp(2))
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            ).apply {
+                bottomMargin = dp(10)
+            }
+        }
+
         val signAndGlowFrame = FrameLayout(context).apply {
             clipChildren = false
             clipToPadding = false
             layoutParams = LinearLayout.LayoutParams(signFrameSize, signFrameSize)
             addView(glow)
             addView(signCircle)
+            addView(extBadge)
         }
 
         val speedTv = TextView(context).apply {
@@ -648,6 +688,7 @@ class WarningOverlayManager(private val context: Context) {
             statusPillView = statusTv
             signBadgeContainer = signCircle
             signTextView = signLabel
+            signExtensionBadgeView = extBadge
             speedTextView = speedTv
         }
     }
@@ -681,6 +722,7 @@ class WarningOverlayManager(private val context: Context) {
         statusPillView = null
         signBadgeContainer = null
         signTextView = null
+        signExtensionBadgeView = null
         speedTextView = null
     }
 

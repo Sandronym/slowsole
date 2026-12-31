@@ -130,6 +130,8 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
     val demoState by viewModel.demoState.collectAsStateWithLifecycle()
     val osmCacheStatus by viewModel.osmCacheStatus.collectAsStateWithLifecycle()
     val cameras by viewModel.cameras.collectAsStateWithLifecycle()
+    val speedZones by viewModel.speedZones.collectAsStateWithLifecycle()
+    val calendarBridgeStatus by viewModel.calendarBridgeStatus.collectAsStateWithLifecycle()
     val cachedTiles by viewModel.cachedTiles.collectAsStateWithLifecycle()
     val permissions by viewModel.permissions.collectAsStateWithLifecycle()
     val pairedDevices by viewModel.pairedDevices.collectAsStateWithLifecycle()
@@ -301,6 +303,7 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
 
                             SlowSoleTab.RADARS -> RadarListScreen(
                                 cameras = cameras,
+                                speedZones = speedZones,
                                 cachedTiles = cachedTiles,
                                 osmCacheStatus = osmCacheStatus,
                                 allowOsmSubmission = settings.allowOsmSubmissions,
@@ -309,14 +312,20 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
                                 onAddManualRadar = { type, limit, label ->
                                     viewModel.reportManualRadar(type, limit, label)
                                 },
+                                onAddManualSpeedZone = { kind, limit, lengthM, behindM, label ->
+                                    viewModel.reportManualSpeedZone(kind, limit, lengthM, behindM, label)
+                                },
                                 onRetryOsmSync = { viewModel.retryOsmSubmission(it) },
-                                onDeleteCamera = { viewModel.deleteCamera(it) }
+                                onRetrySpeedZoneOsmSync = { viewModel.retrySpeedZoneOsmSubmission(it) },
+                                onDeleteCamera = { viewModel.deleteCamera(it) },
+                                onDeleteSpeedZone = { viewModel.deleteSpeedZone(it) }
                             )
 
                             SlowSoleTab.SETTINGS -> SettingsScreen(
                                 settings = settings,
                                 permissions = permissions,
                                 pairedDevices = pairedDevices,
+                                calendarBridgeStatus = calendarBridgeStatus,
                                 onSetThemeMode = { viewModel.setThemeMode(it) },
                                 onSetAutoStartOnBluetooth = { viewModel.setAutoStartOnBluetoothEnabled(it) },
                                 onToggleCarDevice = { viewModel.toggleCarDevice(it) },
@@ -333,6 +342,11 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
                                 onPreviewSound = { viewModel.previewSound(it) },
                                 onSetAudioOutput = { viewModel.setAudioOutput(it) },
                                 onTestAudioRouting = { viewModel.testAudioRouting() },
+                                onSetCalendarBridgeEnabled = { viewModel.setCalendarBridgeEnabled(it) },
+                                onSetCalendarBridgeAutoDelete = { viewModel.setCalendarBridgeAutoDelete(it) },
+                                onSetDefaultConstructionLength = { viewModel.setDefaultConstructionLengthMeters(it) },
+                                onScanCalendarNow = { viewModel.scanCalendarBridgeNow() },
+                                onShowNotice = { viewModel.showNotice(it) },
                                 onSetAutoFetchOsm = { viewModel.setAutoFetchOsm(it) },
                                 onSetAllowOsmSubmissions = { viewModel.setAllowOsmSubmissions(it) },
                                 onSetOsmSignature = { viewModel.setOsmSignature(it) },

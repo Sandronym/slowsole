@@ -3,6 +3,8 @@ package com.slowsole.app.tools
 import com.slowsole.app.SlowSoleApplication
 import com.slowsole.app.domain.model.RadarSource
 import com.slowsole.app.domain.model.RadarType
+import com.slowsole.app.domain.model.SpeedLimitZone
+import com.slowsole.app.domain.model.SpeedLimitZoneKind
 import com.slowsole.app.domain.voice.GermanRadarCommandParser
 import com.slowsole.app.domain.voice.ParsedRadarCommand
 import com.slowsole.app.domain.voice.RadarCommandAction
@@ -155,9 +157,66 @@ object SlowSoleRadarTools {
         if (!parsed.isExecutableCommand) {
             return RadarToolResult(
                 success = false,
-                messageDe = "Kein gültiger Blitzer-Befehl erkannt."
+                messageDe = "Kein gültiger Blitzer- oder Tempolimit-Befehl erkannt."
             )
         }
+        return executeParsedCommand(app, parsed, speakConfirmation)
+    }
+
+    suspend fun reportSpeedLimitZone(
+        app: SlowSoleApplication,
+        speedLimitKmh: Int,
+        kindRaw: String? = null,
+        lengthMeters: Int? = null,
+        startOffsetMeters: Int? = null,
+        startDirectionRaw: String? = null,
+        commandText: String? = null,
+        speakConfirmation: Boolean = false
+    ): RadarToolResult {
+        val kind = when (kindRaw?.trim()?.lowercase()) {
+            "fixed", "correction", "korrektur", "schild", "fest", "permanent" -> SpeedLimitZoneKind.FIXED_CORRECTION
+            else -> SpeedLimitZoneKind.TEMPORARY_CONSTRUCTION
+        }
+        val placement = buildPlacementOrNull(startOffsetMeters, startDirectionRaw) ?: RadarPlacementOffset.Here
+        val resolvedLength = lengthMeters?.coerceIn(50, 50_000)?.toDouble() ?: when (kind) {
+            SpeedLimitZoneKind.TEMPORARY_CONSTRUCTION -> SpeedLimitZone.DEFAULT_CONSTRUCTION_LENGTH_METERS
+            SpeedLimitZoneKind.FIXED_CORRECTION -> SpeedLimitZone.DEFAULT_CORRECTION_LENGTH_METERS
+        }
+        val parsed = ParsedRadarCommand(
+            rawTranscript = commandText?.takeIf { it.isNotBlank() }
+                ?: "${kind.displayNameDe} $speedLimitKmh km/h für ${resolvedLength.toInt()} m",
+            radarType = RadarType.MOBILE,
+            placement = placement,
+            speedLimitKmh = speedLimitKmh.coerceIn(10, 200),
+            recognizedKeywords = true,
+            isPlausibleRadarReport = false,
+            action = RadarCommandAction.REPORT_SPEED_ZONE,
+            speedZoneKind = kind,
+            zoneLengthMeters = resolvedLength
+        )
+        return executeParsedCommand(app, parsed, speakConfirmation)
+    }
+
+    suspend fun endSpeedLimitZone(
+        app: SlowSoleApplication,
+        kindRaw: String? = null,
+        speakConfirmation: Boolean = false
+    ): RadarToolResult {
+        val kind = when (kindRaw?.trim()?.lowercase()) {
+            "fixed", "correction", "korrektur", "schild", "fest" -> SpeedLimitZoneKind.FIXED_CORRECTION
+            "temporary", "construction", "baustelle", "temporär", "temporaer" -> SpeedLimitZoneKind.TEMPORARY_CONSTRUCTION
+            else -> null
+        }
+        val parsed = ParsedRadarCommand(
+            rawTranscript = "Baustelle Ende",
+            radarType = RadarType.MOBILE,
+            placement = RadarPlacementOffset.Here,
+            speedLimitKmh = null,
+            recognizedKeywords = true,
+            isPlausibleRadarReport = false,
+            action = RadarCommandAction.DELETE_SPEED_ZONE,
+            speedZoneKind = kind
+        )
         return executeParsedCommand(app, parsed, speakConfirmation)
     }
 
@@ -230,71 +289,157 @@ object SlowSoleRadarTools {
         val useDemo = !hasLiveFix && app.testTrackSimulator.state.value.isRunning
 
         val placementLabel = formatPlacementDe(parsed.placement)
-        val expiresHours = if (!parsed.isDeleteCommand && parsed.radarType == RadarType.MOBILE) 24 else null
+        val expiresHours = when {
+            parsed.isDeleteCommand || parsed.isSpeedZoneDelete -> null
+            parsed.isSpeedZoneReport ->
+                if (parsed.speedZoneKind == SpeedLimitZoneKind.TEMPORARY_CONSTRUCTION) 24 else null
+            parsed.radarType == RadarType.MOBILE -> 24
+            else -> null
+        }
 
         val result = withContext(Dispatchers.IO) {
             if (useDemo) {
                 val beforeCount = app.testTrackSimulator.state.value.userAddedRadarCount
-                val msg = app.testTrackSimulator.reportRadarOnDemoTrack(parsed.rawTranscript, settings)
+                val beforeZoneCount = app.testTrackSimulator.state.value.customSpeedZones.size
+                val msg = app.testTrackSimulator.reportRadarOnDemoTrack(parsed.rawTranscript, settings, preParsed = parsed)
                 val afterState = app.testTrackSimulator.state.value
-                val deleted = if (parsed.isDeleteCommand) (beforeCount - afterState.userAddedRadarCount).coerceAtLeast(0) else 0
-                val newestDemoCam = afterState.trackRadars.lastOrNull { it.source != RadarSource.DEMO }
-                val ok = if (parsed.isDeleteCommand) deleted > 0 else true
-                RadarToolResult(
-                    success = ok,
-                    messageDe = msg,
-                    radarId = if (!parsed.isDeleteCommand) newestDemoCam?.id else null,
-                    radarTypeDe = if (!parsed.isDeleteCommand) parsed.radarType.displayNameDe else null,
-                    placementDe = if (!parsed.isDeleteCommand) placementLabel else null,
-                    speedLimitKmh = if (!parsed.isDeleteCommand) {
-                        parsed.speedLimitKmh ?: afterState.currentSpeedLimitKmh
-                    } else {
-                        null
-                    },
-                    expiresInHours = expiresHours,
-                    deletedCount = deleted,
-                    driveMode = "demo"
-                )
-            } else {
-                if (parsed.isDeleteCommand) {
-                    val deletedCameras = app.radarRepository.deleteMostRecentUserRadars(parsed.action.deleteCount)
-                    val msg = parsed.buildDeleteConfirmation(deletedCameras.size)
-                    RadarToolResult(
-                        success = deletedCameras.isNotEmpty(),
-                        messageDe = msg,
-                        deletedCount = deletedCameras.size,
-                        driveMode = if (hasLiveFix) "live" else "inactive"
-                    )
-                } else {
-                    val latest = app.liveBreadcrumbBuffer.latest()
-                        ?: app.drivingStateHolder.state.value.currentLocation
-                    if (latest == null) {
+                when {
+                    parsed.isSpeedZoneDelete -> {
+                        val deletedZones = (beforeZoneCount - afterState.customSpeedZones.size).coerceAtLeast(0)
                         RadarToolResult(
-                            success = false,
-                            messageDe = LiveRadarReporter.NO_FIX_MESSAGE,
-                            driveMode = "inactive"
+                            success = deletedZones > 0,
+                            messageDe = msg,
+                            deletedCount = deletedZones,
+                            driveMode = "demo"
                         )
-                    } else {
-                        val reportRes = app.radarRepository.reportRadar(
-                            command = parsed,
-                            breadcrumbBuffer = app.liveBreadcrumbBuffer,
-                            fallbackLocation = latest,
-                            currentRoadSpeedLimitKmh = app.drivingStateHolder.state.value.currentSpeedLimitKmh,
-                            contributorSignature = settings.osmContributorSignature,
-                            allowOsmSubmission = settings.allowOsmSubmissions,
-                            isDemoMode = false
-                        )
+                    }
+                    parsed.isSpeedZoneReport -> {
+                        val newestZone = afterState.customSpeedZones.lastOrNull()
                         RadarToolResult(
-                            success = true,
-                            messageDe = reportRes.confirmationSpeechDe,
-                            radarId = reportRes.camera.id,
-                            radarTypeDe = reportRes.camera.type.displayNameDe,
+                            success = newestZone != null,
+                            messageDe = msg,
+                            radarId = newestZone?.id,
+                            radarTypeDe = newestZone?.kind?.displayNameDe,
                             placementDe = placementLabel,
-                            speedLimitKmh = reportRes.camera.speedLimitKmh,
+                            speedLimitKmh = newestZone?.speedLimitKmh ?: parsed.speedLimitKmh,
                             expiresInHours = expiresHours,
                             deletedCount = 0,
-                            driveMode = "live"
+                            driveMode = "demo"
                         )
+                    }
+                    else -> {
+                        val deleted = if (parsed.isDeleteCommand) (beforeCount - afterState.userAddedRadarCount).coerceAtLeast(0) else 0
+                        val newestDemoCam = afterState.trackRadars.lastOrNull { it.source != RadarSource.DEMO }
+                        val ok = if (parsed.isDeleteCommand) deleted > 0 else true
+                        RadarToolResult(
+                            success = ok,
+                            messageDe = msg,
+                            radarId = if (!parsed.isDeleteCommand) newestDemoCam?.id else null,
+                            radarTypeDe = if (!parsed.isDeleteCommand) parsed.radarType.displayNameDe else null,
+                            placementDe = if (!parsed.isDeleteCommand) placementLabel else null,
+                            speedLimitKmh = if (!parsed.isDeleteCommand) {
+                                parsed.speedLimitKmh ?: afterState.currentSpeedLimitKmh
+                            } else {
+                                null
+                            },
+                            expiresInHours = expiresHours,
+                            deletedCount = deleted,
+                            driveMode = "demo"
+                        )
+                    }
+                }
+            } else {
+                when {
+                    parsed.isSpeedZoneDelete -> {
+                        val latest = app.liveBreadcrumbBuffer.latest()
+                            ?: app.drivingStateHolder.state.value.currentLocation
+                        val deletedZones = app.radarRepository.deleteActiveOrRecentSpeedZone(
+                            currentLocation = latest,
+                            preferredKind = parsed.speedZoneKind
+                        )
+                        RadarToolResult(
+                            success = deletedZones.isNotEmpty(),
+                            messageDe = parsed.buildSpeedZoneDeleteConfirmation(deletedZones.size),
+                            deletedCount = deletedZones.size,
+                            driveMode = if (hasLiveFix) "live" else "inactive"
+                        )
+                    }
+
+                    parsed.isSpeedZoneReport -> {
+                        val latest = app.liveBreadcrumbBuffer.latest()
+                            ?: app.drivingStateHolder.state.value.currentLocation
+                        if (latest == null) {
+                            RadarToolResult(
+                                success = false,
+                                messageDe = LiveRadarReporter.NO_FIX_MESSAGE,
+                                driveMode = "inactive"
+                            )
+                        } else {
+                            val zoneRes = app.radarRepository.reportSpeedLimitZone(
+                                command = parsed,
+                                breadcrumbBuffer = app.liveBreadcrumbBuffer,
+                                fallbackLocation = latest,
+                                contributorSignature = settings.osmContributorSignature,
+                                allowOsmSubmission = settings.allowOsmSubmissions,
+                                isDemoMode = false,
+                                defaultConstructionLengthMeters = settings.defaultConstructionLengthMeters
+                            )
+                            RadarToolResult(
+                                success = true,
+                                messageDe = zoneRes.confirmationSpeechDe,
+                                radarId = zoneRes.zone.id,
+                                radarTypeDe = zoneRes.zone.kind.displayNameDe,
+                                placementDe = placementLabel,
+                                speedLimitKmh = zoneRes.zone.speedLimitKmh,
+                                expiresInHours = expiresHours,
+                                deletedCount = 0,
+                                driveMode = "live"
+                            )
+                        }
+                    }
+
+                    parsed.isDeleteCommand -> {
+                        val deletedCameras = app.radarRepository.deleteMostRecentUserRadars(parsed.action.deleteCount)
+                        val msg = parsed.buildDeleteConfirmation(deletedCameras.size)
+                        RadarToolResult(
+                            success = deletedCameras.isNotEmpty(),
+                            messageDe = msg,
+                            deletedCount = deletedCameras.size,
+                            driveMode = if (hasLiveFix) "live" else "inactive"
+                        )
+                    }
+
+                    else -> {
+                        val latest = app.liveBreadcrumbBuffer.latest()
+                            ?: app.drivingStateHolder.state.value.currentLocation
+                        if (latest == null) {
+                            RadarToolResult(
+                                success = false,
+                                messageDe = LiveRadarReporter.NO_FIX_MESSAGE,
+                                driveMode = "inactive"
+                            )
+                        } else {
+                            val reportRes = app.radarRepository.reportRadar(
+                                command = parsed,
+                                breadcrumbBuffer = app.liveBreadcrumbBuffer,
+                                fallbackLocation = latest,
+                                currentRoadSpeedLimitKmh = app.drivingStateHolder.state.value.currentSpeedLimitKmh,
+                                contributorSignature = settings.osmContributorSignature,
+                                allowOsmSubmission = settings.allowOsmSubmissions,
+                                isDemoMode = false
+                            )
+                            RadarToolResult(
+                                success = true,
+                                messageDe = reportRes.confirmationSpeechDe,
+                                radarId = reportRes.camera.id,
+                                radarTypeDe = reportRes.camera.type.displayNameDe,
+                                placementDe = placementLabel,
+                                speedLimitKmh = reportRes.camera.speedLimitKmh,
+                                expiresInHours = expiresHours,
+                                deletedCount = 0,
+                                driveMode = "live"
+                            )
+                        }
                     }
                 }
             }

@@ -1,7 +1,9 @@
 package com.slowsole.app.service
 
+import com.slowsole.app.domain.model.ActiveSpeedLimitMatch
 import com.slowsole.app.domain.model.GeoPoint
 import com.slowsole.app.domain.model.RadarMatch
+import com.slowsole.app.domain.model.SpeedLimitSignExtension
 import com.slowsole.app.domain.model.WarningLevel
 import com.slowsole.app.domain.service.GpsPowerMode
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,6 +17,8 @@ data class LiveDrivingState(
     val currentSpeedKmh: Float = 0f,
     val currentSpeedLimitKmh: Int? = null,
     val currentRoadName: String? = null,
+    val signExtension: SpeedLimitSignExtension = SpeedLimitSignExtension.NONE,
+    val activeSpeedZone: ActiveSpeedLimitMatch? = null,
     val overspeedPercent: Double = 0.0,
     val warningLevel: WarningLevel = WarningLevel.NONE,
     val warningReason: String = "Wartet auf Fahrtbeginn",

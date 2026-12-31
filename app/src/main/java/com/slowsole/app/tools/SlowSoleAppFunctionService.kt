@@ -145,6 +145,78 @@ abstract class BaseSlowSoleAppFunctionService : AppFunctionService() {
     }
 
     /**
+     * Reports a temporary construction speed limit ("Baustelle", 24h) or a permanent speed-sign
+     * correction (e.g. a stationary sign starting earlier than mapped in OpenStreetMap).
+     *
+     * @param speedLimitKmh Active speed limit in km/h (e.g. 50, 60, 70, 80, 100).
+     * @param zoneKind "temporary" for 24h construction zones (default) or "fixed" for permanent sign corrections.
+     * @param lengthMeters Optional zone length in meters (default 2000 m for construction, 800 m for fixed correction).
+     * @param startOffsetMeters Optional distance offset in meters where the sign starts (e.g. 200 for "200 m früher").
+     * @param startDirection "here" (default), "behind" ("früher / vor X m"), or "ahead" ("in X m").
+     */
+    @AppFunctionDeclaration(isDescribedByKDoc = true)
+    suspend fun reportSpeedLimitZone(
+        speedLimitKmh: Int,
+        @AppFunctionStringValueConstraint(enumValues = ["temporary", "fixed"])
+        zoneKind: String? = null,
+        lengthMeters: Int? = null,
+        startOffsetMeters: Int? = null,
+        @AppFunctionStringValueConstraint(enumValues = ["here", "behind", "ahead"])
+        startDirection: String? = null
+    ): RadarToolResponse {
+        val app = application as SlowSoleApplication
+        val res = SlowSoleRadarTools.reportSpeedLimitZone(
+            app = app,
+            speedLimitKmh = speedLimitKmh,
+            kindRaw = zoneKind,
+            lengthMeters = lengthMeters,
+            startOffsetMeters = startOffsetMeters,
+            startDirectionRaw = startDirection,
+            speakConfirmation = false
+        )
+        return RadarToolResponse(
+            success = res.success,
+            message = res.messageDe,
+            radarId = res.radarId,
+            radarType = res.radarTypeDe,
+            placementDescription = res.placementDe,
+            speedLimitKmh = res.speedLimitKmh,
+            expiresInHours = res.expiresInHours,
+            deletedCount = res.deletedCount,
+            driveMode = res.driveMode
+        )
+    }
+
+    /**
+     * Ends and removes the currently active or most recent construction speed limit or sign correction.
+     *
+     * @param zoneKind Optional filter: "temporary" (Baustelle) or "fixed" (Schild-Korrektur).
+     */
+    @AppFunctionDeclaration(isDescribedByKDoc = true)
+    suspend fun endSpeedLimitZone(
+        @AppFunctionStringValueConstraint(enumValues = ["temporary", "fixed"])
+        zoneKind: String? = null
+    ): RadarToolResponse {
+        val app = application as SlowSoleApplication
+        val res = SlowSoleRadarTools.endSpeedLimitZone(
+            app = app,
+            kindRaw = zoneKind,
+            speakConfirmation = false
+        )
+        return RadarToolResponse(
+            success = res.success,
+            message = res.messageDe,
+            radarId = res.radarId,
+            radarType = res.radarTypeDe,
+            placementDescription = res.placementDe,
+            speedLimitKmh = res.speedLimitKmh,
+            expiresInHours = res.expiresInHours,
+            deletedCount = res.deletedCount,
+            driveMode = res.driveMode
+        )
+    }
+
+    /**
      * Returns whether SlowSole currently has an active GPS drive or Demo session, current speed and
      * speed limit, and the latest user-reported speed camera so Gemini can verify saved entries.
      */

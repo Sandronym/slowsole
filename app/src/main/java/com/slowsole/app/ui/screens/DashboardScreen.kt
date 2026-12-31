@@ -71,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.slowsole.app.data.settings.UserSettings
+import com.slowsole.app.domain.model.SpeedLimitSignExtension
 import com.slowsole.app.domain.model.WarningLevel
 import com.slowsole.app.service.LiveDrivingState
 import com.slowsole.app.simulation.DemoSimulationState
@@ -100,6 +101,8 @@ fun DashboardScreen(
     val gpsActive = drivingState.isServiceRunning
     val displayedSpeedKmh = if (useDemoDisplay) demoState.currentSpeedKmh else drivingState.currentSpeedKmh
     val displayedSpeedLimitKmh = if (useDemoDisplay) demoState.currentSpeedLimitKmh else drivingState.currentSpeedLimitKmh
+    val displayedSignExtension = if (useDemoDisplay) demoState.signExtension else drivingState.signExtension
+    val displayedActiveZone = if (useDemoDisplay) demoState.activeSpeedZone else drivingState.activeSpeedZone
     val displayedWarningLevel = if (useDemoDisplay) demoState.warningLevel else drivingState.warningLevel
     val displayedWarningReason = if (useDemoDisplay) demoState.warningReason else drivingState.warningReason
     val displayedNearestRadar = if (useDemoDisplay) demoState.nearestRadar else drivingState.nearestRadar
@@ -356,11 +359,16 @@ fun DashboardScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
+                val zoneDistHint = displayedActiveZone?.remainingMeters?.roundToInt()?.takeIf { it >= 50 }?.let { m ->
+                    if (m >= 1000) String.format(java.util.Locale.GERMAN, "%.1f km", m / 1000.0) else "$m m"
+                }
                 SpeedLimitSignBadge(
                     limitKmh = displayedSpeedLimitKmh,
                     sizeDp = 154,
                     warningLevel = if (settings.rgbModeEnabled) WarningLevel.NONE else displayedWarningLevel,
-                    externalPulsePhase = if (isCockpitAlert) alertPulse else null
+                    externalPulsePhase = if (isCockpitAlert) alertPulse else null,
+                    signExtension = displayedSignExtension,
+                    extensionDetailText = zoneDistHint
                 )
 
                 Spacer(Modifier.height(6.dp))
@@ -655,7 +663,9 @@ fun SpeedLimitSignBadge(
     limitKmh: Int?,
     sizeDp: Int = 80,
     warningLevel: WarningLevel = WarningLevel.NONE,
-    externalPulsePhase: Float? = null
+    externalPulsePhase: Float? = null,
+    signExtension: SpeedLimitSignExtension = SpeedLimitSignExtension.NONE,
+    extensionDetailText: String? = null
 ) {
     val colors = slowSoleColors
     val isWarning = warningLevel != WarningLevel.NONE
@@ -687,67 +697,107 @@ fun SpeedLimitSignBadge(
     val signText = if (isWarning) Color.Black else colors.signText
     val haloColor = if (isRadar) Color(0xFFEF4444) else Color(0xFFF97316)
 
-    Box(
-        modifier = Modifier.size(sizeDp.dp),
-        contentAlignment = Alignment.Center
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        if (isWarning) {
-            Canvas(modifier = Modifier.requiredSize((sizeDp * 1.48f).dp)) {
-                val baseRadius = (sizeDp.dp.toPx()) / 2f
-                val maxExpand = (size.minDimension / 2f - baseRadius).coerceAtLeast(1f)
-                val center = Offset(size.width / 2f, size.height / 2f)
+        Box(
+            modifier = Modifier.size(sizeDp.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            if (isWarning) {
+                Canvas(modifier = Modifier.requiredSize((sizeDp * 1.48f).dp)) {
+                    val baseRadius = (sizeDp.dp.toPx()) / 2f
+                    val maxExpand = (size.minDimension / 2f - baseRadius).coerceAtLeast(1f)
+                    val center = Offset(size.width / 2f, size.height / 2f)
 
-                val haloAlpha = (0.34f + 0.16f * kotlin.math.sin(pulsePhase * 2.0 * Math.PI).toFloat())
-                    .coerceIn(0.16f, 0.52f)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            haloColor.copy(alpha = haloAlpha),
-                            haloColor.copy(alpha = haloAlpha * 0.45f),
-                            Color.Transparent
-                        ),
-                        center = center,
-                        radius = baseRadius + maxExpand
-                    ),
-                    radius = baseRadius + maxExpand,
-                    center = center
-                )
-
-                fun drawRing(progress: Float) {
-                    val eased = 1f - (1f - progress) * (1f - progress)
-                    val ringRadius = baseRadius + eased * maxExpand
-                    val alpha = (1f - progress) * if (isRadar) 0.90f else 0.72f
-                    val strokeWidth = (sizeDp * 0.045f).dp.toPx() * (1f - progress * 0.4f)
+                    val haloAlpha = (0.34f + 0.16f * kotlin.math.sin(pulsePhase * 2.0 * Math.PI).toFloat())
+                        .coerceIn(0.16f, 0.52f)
                     drawCircle(
-                        color = haloColor.copy(alpha = alpha.coerceIn(0f, 1f)),
-                        radius = ringRadius,
-                        center = center,
-                        style = Stroke(width = strokeWidth)
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                haloColor.copy(alpha = haloAlpha),
+                                haloColor.copy(alpha = haloAlpha * 0.45f),
+                                Color.Transparent
+                            ),
+                            center = center,
+                            radius = baseRadius + maxExpand
+                        ),
+                        radius = baseRadius + maxExpand,
+                        center = center
                     )
-                }
 
-                drawRing(pulsePhase)
-                drawRing((pulsePhase + 0.5f) % 1f)
+                    fun drawRing(progress: Float) {
+                        val eased = 1f - (1f - progress) * (1f - progress)
+                        val ringRadius = baseRadius + eased * maxExpand
+                        val alpha = (1f - progress) * if (isRadar) 0.90f else 0.72f
+                        val strokeWidth = (sizeDp * 0.045f).dp.toPx() * (1f - progress * 0.4f)
+                        drawCircle(
+                            color = haloColor.copy(alpha = alpha.coerceIn(0f, 1f)),
+                            radius = ringRadius,
+                            center = center,
+                            style = Stroke(width = strokeWidth)
+                        )
+                    }
+
+                    drawRing(pulsePhase)
+                    drawRing((pulsePhase + 0.5f) % 1f)
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(sizeDp.dp)
+                    .clip(CircleShape)
+                    .background(signBg)
+                    .border(width = (sizeDp * 0.11f).dp, color = signBorder, shape = CircleShape)
+                    .rgbField(ThemeField.SIGN, RgbPart.BACKGROUND),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = limitKmh?.toString() ?: "--",
+                    color = signText,
+                    fontSize = (sizeDp * if ((limitKmh ?: 0) >= 100) 0.32f else 0.36f).sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    modifier = Modifier.rgbField(ThemeField.SIGN, RgbPart.TEXT)
+                )
             }
         }
 
-        Box(
-            modifier = Modifier
-                .size(sizeDp.dp)
-                .clip(CircleShape)
-                .background(signBg)
-                .border(width = (sizeDp * 0.11f).dp, color = signBorder, shape = CircleShape)
-                .rgbField(ThemeField.SIGN, RgbPart.BACKGROUND),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = limitKmh?.toString() ?: "--",
-                color = signText,
-                fontSize = (sizeDp * if ((limitKmh ?: 0) >= 100) 0.32f else 0.36f).sp,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-                modifier = Modifier.rgbField(ThemeField.SIGN, RgbPart.TEXT)
-            )
+        if (signExtension != SpeedLimitSignExtension.NONE) {
+            Spacer(Modifier.height(if (sizeDp >= 100) 4.dp else 2.dp))
+            val isConstruction = signExtension == SpeedLimitSignExtension.CONSTRUCTION
+            val extBg = if (isConstruction) Color(0xFFFACC15) else Color(0xFF2563EB)
+            val extFg = if (isConstruction) Color(0xFF111827) else Color.White
+            val extBorder = if (isConstruction) Color(0xFF111827) else Color(0xFF93C5FD)
+            val labelText = buildString {
+                append(if (sizeDp < 60) {
+                    if (isConstruction) "BAUST." else "KORR."
+                } else {
+                    signExtension.shortBadgeDe
+                })
+                if (sizeDp >= 100 && !extensionDetailText.isNullOrBlank()) {
+                    append(" · ")
+                    append(extensionDetailText)
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(if (sizeDp >= 100) 8.dp else 5.dp),
+                color = extBg,
+                border = BorderStroke(if (sizeDp >= 100) 1.5.dp else 1.dp, extBorder)
+            ) {
+                Text(
+                    text = labelText,
+                    color = extFg,
+                    fontSize = (if (sizeDp >= 100) 12 else if (sizeDp >= 60) 9 else 8).sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    modifier = Modifier.padding(
+                        horizontal = if (sizeDp >= 100) 10.dp else 5.dp,
+                        vertical = if (sizeDp >= 100) 3.dp else 1.dp
+                    )
+                )
+            }
         }
     }
 }

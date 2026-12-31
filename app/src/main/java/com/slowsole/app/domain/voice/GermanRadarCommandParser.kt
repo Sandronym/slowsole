@@ -1,6 +1,8 @@
 package com.slowsole.app.domain.voice
 
 import com.slowsole.app.domain.model.RadarType
+import com.slowsole.app.domain.model.SpeedLimitZone
+import com.slowsole.app.domain.model.SpeedLimitZoneKind
 import java.util.Locale
 
 sealed class RadarPlacementOffset {
@@ -12,9 +14,12 @@ sealed class RadarPlacementOffset {
 enum class RadarCommandAction(val deleteCount: Int = 0) {
     REPORT(0),
     DELETE_LAST(1),
-    DELETE_LAST_TWO(2);
+    DELETE_LAST_TWO(2),
+    REPORT_SPEED_ZONE(0),
+    DELETE_SPEED_ZONE(1);
 
-    val isDelete: Boolean get() = deleteCount > 0
+    val isDelete: Boolean get() = this == DELETE_LAST || this == DELETE_LAST_TWO
+    val isSpeedZone: Boolean get() = this == REPORT_SPEED_ZONE || this == DELETE_SPEED_ZONE
 }
 
 data class ParsedRadarCommand(
@@ -25,12 +30,19 @@ data class ParsedRadarCommand(
     val recognizedKeywords: Boolean,
     /** True only when the text really contains a radar report with at least one concrete detail. */
     val isPlausibleRadarReport: Boolean = false,
-    val action: RadarCommandAction = RadarCommandAction.REPORT
+    val action: RadarCommandAction = RadarCommandAction.REPORT,
+    val speedZoneKind: SpeedLimitZoneKind? = null,
+    val zoneLengthMeters: Double? = null
 ) {
     val isDeleteCommand: Boolean get() = action.isDelete
+    val isSpeedZoneReport: Boolean get() = action == RadarCommandAction.REPORT_SPEED_ZONE
+    val isSpeedZoneDelete: Boolean get() = action == RadarCommandAction.DELETE_SPEED_ZONE
+    val isSpeedZoneCommand: Boolean get() = action.isSpeedZone
 
-    /** A command the voice pipeline may execute: either a plausible report or a valid delete command. */
-    val isExecutableCommand: Boolean get() = isDeleteCommand || isPlausibleRadarReport
+    /** A command the pipeline may execute: radar report/delete or speed-limit zone report/delete. */
+    val isExecutableCommand: Boolean
+        get() = isDeleteCommand || isPlausibleRadarReport || isSpeedZoneDelete ||
+            (isSpeedZoneReport && speedLimitKmh != null && speedZoneKind != null)
 
     fun buildDeleteConfirmation(deletedCount: Int): String {
         val requested = action.deleteCount.coerceAtLeast(1)
@@ -43,6 +55,42 @@ data class ParsedRadarCommand(
                 "Nur ein eigener Eintrag vorhanden – dieser wurde gelöscht."
             else ->
                 "Die letzten $deletedCount Blitzer-Einträge gelöscht."
+        }
+    }
+
+    fun buildSpeedZoneDeleteConfirmation(deletedCount: Int): String {
+        return when {
+            deletedCount <= 0 -> "Keine aktive Baustelle oder Schild-Korrektur vorhanden."
+            deletedCount == 1 -> "Tempolimit-Eintrag beendet und gelöscht."
+            else -> "$deletedCount Tempolimit-Einträge beendet und gelöscht."
+        }
+    }
+
+    fun buildSpeedZoneConfirmation(
+        effectiveLimitKmh: Int,
+        effectiveLengthMeters: Double,
+        osmUploadEnabled: Boolean = false
+    ): String {
+        val kind = speedZoneKind ?: SpeedLimitZoneKind.TEMPORARY_CONSTRUCTION
+        val lengthText = if (effectiveLengthMeters >= 1000.0) {
+            val km = effectiveLengthMeters / 1000.0
+            val formatted = if (km % 1.0 == 0.0) "${km.toInt()}" else String.format(Locale.GERMAN, "%.1f", km)
+            "$formatted Kilometer"
+        } else {
+            "${effectiveLengthMeters.toInt()} Meter"
+        }
+        val posText = when (val p = placement) {
+            is RadarPlacementOffset.Here -> "ab hier"
+            is RadarPlacementOffset.BehindMeters -> "ab ${p.meters.toInt()} Meter früher"
+            is RadarPlacementOffset.AheadMeters -> "in ${p.meters.toInt()} Metern"
+        }
+        return when (kind) {
+            SpeedLimitZoneKind.TEMPORARY_CONSTRUCTION ->
+                "Baustelle Tempo $effectiveLimitKmh $posText für $lengthText aktiviert. Gültig für 24 Stunden."
+            SpeedLimitZoneKind.FIXED_CORRECTION -> {
+                val osmPart = if (osmUploadEnabled) " und an OpenStreetMap gemeldet." else "."
+                "Schild-Korrektur Tempo $effectiveLimitKmh $posText für $lengthText dauerhaft gespeichert$osmPart"
+            }
         }
     }
 
@@ -69,11 +117,18 @@ data class ParsedRadarCommand(
 }
 
 /**
- * Natural German speech-command parser for "Hey Radar ..." radar reports.
- * Handles real-world speech recognition variations such as:
- * "hey rada mobiler Blitzer vor 100 m ich bin gerade daran vorbeigefahren für 100 kmh"
+ * Natural German command parser for SlowSole (Calendar Bridge, AppFunctions, Demo, Deep-Links).
+ * Supports:
+ * - Speed cameras (mobile 24h / fixed / red-light / section control) + delete last 1-2
+ * - Temporary construction speed limits ("Baustelle 80 für 2 km", "Baustelle Ende")
+ * - Permanent speed-sign corrections ("Schild 70 beginnt 200 m früher", "Fester 80er ab hier")
  */
 object GermanRadarCommandParser {
+
+    private val slowSolePrefixRegex = Regex(
+        """^\s*(?:\[\s*slowsole\s*\]|slowsole\s*[:\-–—]?)\s*""",
+        RegexOption.IGNORE_CASE
+    )
 
     private val wakePrefixRegex = Regex(
         """^\s*(?:hey|he|ey|ok|okay|hallo)?\s*(?:radar|rada|rader|radarfalle)\b[,:;.!?\s]*""",
@@ -107,15 +162,19 @@ object GermanRadarCommandParser {
         Regex("""\bzwanzig\b""") to "20",
         Regex("""\bzehn\b""") to "10",
         Regex("""\b(?:einem|einen|ein)\s+halben\s+kilometer\b|\bhalber\s+kilometer\b|\bhalben\s+kilometer\b""") to "500 meter",
-        Regex("""\b(?:einem|einen|ein)\s+kilometer\b""") to "1000 meter"
+        Regex("""\b(?:einem|einen|ein)\s+kilometer\b""") to "1000 meter",
+        Regex("""\bzwei\s+kilometer[n]?\b""") to "2 kilometer",
+        Regex("""\bdrei\s+kilometer[n]?\b""") to "3 kilometer",
+        Regex("""\bvier\s+kilometer[n]?\b""") to "4 kilometer",
+        Regex("""\bfünf\s+kilometer[n]?\b|\bfuenf\s+kilometer[n]?\b""") to "5 kilometer"
     )
 
     private val behindDistanceRegex = Regex(
-        """(?:vor|zurück|hinter\s+mir(?:\s+vor)?|gerade\s+vor)\s*(\d+(?:[.,]\d+)?)\s*(?:m\b|meter[n]?|km\b|kilometer[n]?)""",
+        """(?:vor|zurück|hinter\s+mir(?:\s+vor)?|gerade\s+vor|schon\s+vor)\s*(\d+(?:[.,]\d+)?)\s*(m\b|meter[n]?|km\b|kilometer[n]?)""",
         RegexOption.IGNORE_CASE
     )
     private val behindTrailingRegex = Regex(
-        """(\d+(?:[.,]\d+)?)\s*(m\b|meter[n]?|km\b|kilometer[n]?)\s*(?:zurück|hinter\s+mir|vorbei|her)""",
+        """(\d+(?:[.,]\d+)?)\s*(m\b|meter[n]?|km\b|kilometer[n]?)\s*(?:zurück|hinter\s+mir|vorbei|her|früher|frueher|eher)""",
         RegexOption.IGNORE_CASE
     )
     private val aheadDistanceRegex = Regex(
@@ -131,13 +190,27 @@ object GermanRadarCommandParser {
         RegexOption.IGNORE_CASE
     )
 
-    // Speed limit patterns (tolerant to ASR misrecognitions like "kmh", "km h", "gramm aha")
-    private val explicitSpeedPatterns = listOf(
-        Regex("""(?:für|fuer|bei|tempo|limit|max|erlaubt|zone|mit)\s*(\d{2,3})\s*(?:km\s*/?\s*h|kmh|ka\s*em\s*ha|stundenkilometer|kilometer[n]?\s+pro\s+stunde[n]?|gramm\s*aha|er)?\b""", RegexOption.IGNORE_CASE),
-        Regex("""(\d{2,3})\s*(?:km\s*/?\s*h|kmh|ka\s*em\s*ha|stundenkilometer|kilometer[n]?\s+pro\s+stunde[n]?|gramm\s*aha)\b""", RegexOption.IGNORE_CASE),
-        Regex("""(\d{2,3})\s*er\s*(?:zone|limit|blitzer|radar|schild)""", RegexOption.IGNORE_CASE)
+    // Zone length patterns ("für 2 km", "über 500 m", "auf 1,5 km", "2 km lang", "länge 800 m")
+    private val zoneLengthExplicitRegex = Regex(
+        """(?:für|fuer|über|ueber|auf|länge|laenge|strecke|distanz)\s*(\d+(?:[.,]\d+)?)\s*(m\b|meter[n]?|km\b|kilometer[n]?)(?!\s*/\s*h)""",
+        RegexOption.IGNORE_CASE
+    )
+    private val zoneLengthTrailingRegex = Regex(
+        """(\d+(?:[.,]\d+)?)\s*(m\b|meter[n]?|km\b|kilometer[n]?)\s*(?:lang\w*|strecke|weit)(?!\s*/\s*h)""",
+        RegexOption.IGNORE_CASE
     )
 
+    // Speed limit patterns (tolerant to ASR misrecognitions like "kmh", "km h", "gramm aha")
+    private val explicitSpeedPatterns = listOf(
+        Regex("""(?:für|fuer|bei|tempo|limit|max|erlaubt|zone|mit|auf|schild|baustelle)\s*(\d{2,3})\s*(?:km\s*/?\s*h|kmh|ka\s*em\s*ha|stundenkilometer|kilometer[n]?\s+pro\s+stunde[n]?|gramm\s*aha|er)?\b""", RegexOption.IGNORE_CASE),
+        Regex("""(\d{2,3})\s*(?:km\s*/?\s*h|kmh|ka\s*em\s*ha|stundenkilometer|kilometer[n]?\s+pro\s+stunde[n]?|gramm\s*aha)\b""", RegexOption.IGNORE_CASE),
+        Regex("""(\d{2,3})\s*er\b""", RegexOption.IGNORE_CASE)
+    )
+
+    private val cameraOnlyObjectRegex = Regex(
+        """\b(?:blitzer\w*|radar\w*|ampel\w*|rotlicht\w*|stativ\w*|anhänger\w*|anhaenger\w*|laser\w*|streckenradar\w*|abschnittskontrolle\w*|section\s*control|säule\w*|saeule\w*|starenkasten\w*|messstelle\w*|messung\w*|kontrolle\w*|kamera\w*)\b""",
+        RegexOption.IGNORE_CASE
+    )
     private val radarObjectRegex = Regex(
         """\b(?:blitzer\w*|radar\w*|ampel\w*|rotlicht\w*|stativ\w*|anhänger\w*|anhaenger\w*|laser\w*|streckenradar\w*|abschnittskontrolle\w*|section\s*control|säule\w*|saeule\w*|starenkasten\w*|messstelle\w*|messung\w*|kontrolle\w*|kamera\w*|mobil\w*|fest\w*|stationär\w*|stationaer\w*)\b""",
         RegexOption.IGNORE_CASE
@@ -151,8 +224,25 @@ object GermanRadarCommandParser {
         RegexOption.IGNORE_CASE
     )
 
+    private val constructionKeywordRegex = Regex(
+        """\b(?:baustelle\w*|tagesbaustelle\w*|wanderbaustelle\w*|temporär\w*|temporaer\w*|vorübergehend\w*|voruebergehend\w*|zeitweise|kurzzeitig)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val speedZoneGenericKeywordRegex = Regex(
+        """\b(?:schild\w*|tempolimit\w*|geschwindigkeitsbeschränkung\w*|geschwindigkeitsbeschraenkung\w*|beschränkung\w*|beschraenkung\w*|begrenzung\w*|limit|korrektur\w*|korrigier\w*|verbesser\w*|zone)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val fixedCorrectionHintRegex = Regex(
+        """\b(?:fest\w*|fix\w*|dauerhaft|korrektur\w*|korrigier\w*|verbesser\w*|früher|frueher|eher|beginnt|fängt\s+an|faengt\s+an|schild\w*|osm|permanent\w*|ab\s+hier)\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val endZoneVerbRegex = Regex(
+        """\b(?:ende|beende\w*|aufgehoben|aufheben|vorbei|weg|fertig)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
     private val passedByRegex = Regex(
-        """vorbei\s*gefahren|gerade\s+vorbei|daran\s+vorbei|dran\s+vorbei|passiert|hinter\s+mir|zurück""",
+        """vorbei\s*gefahren|gerade\s+vorbei|daran\s+vorbei|dran\s+vorbei|passiert|hinter\s+mir|zurück|früher|frueher""",
         RegexOption.IGNORE_CASE
     )
 
@@ -179,7 +269,7 @@ object GermanRadarCommandParser {
 
     fun isWakeWordPresent(transcript: String): Boolean {
         val norm = transcript.lowercase(Locale.GERMAN)
-        return Regex("""\b(?:hey|he|ey|ok|okay|hallo)?\s*(?:radar|rada|rader|blitzer)\b""").containsMatchIn(norm)
+        return Regex("""\b(?:hey|he|ey|ok|okay|hallo)?\s*(?:radar|rada|rader|blitzer|baustelle|tempolimit|schild)\b""").containsMatchIn(norm)
     }
 
     /**
@@ -195,6 +285,8 @@ object GermanRadarCommandParser {
         defaultType: RadarType = RadarType.MOBILE
     ): ParsedRadarCommand {
         var text = rawTranscript.trim().lowercase(Locale.GERMAN)
+        text = slowSolePrefixRegex.replace(text, "").trim()
+
         val hasWakeOrRadarWord = isWakeWordPresent(text) ||
             text.contains("blitzer") || text.contains("ampel") || text.contains("stativ") ||
             text.contains("anhänger") || text.contains("anhaenger")
@@ -202,7 +294,44 @@ object GermanRadarCommandParser {
         // Strip leading wake phrase ("hey radar", "hey rada", etc.)
         text = wakePrefixRegex.replace(text, "").trim()
 
-        // Delete commands: "Hey Radar lösche den letzten Radar/Blitzer" or "lösche die letzten beiden Einträge"
+        // Drop filler words before numbers: "vor ca. 200 m" -> "vor 200 m"
+        text = approxFillerRegex.replace(text, "")
+
+        // Normalize common German number words
+        for ((regex, replacement) in numberWords) {
+            text = regex.replace(text, replacement)
+        }
+
+        val hasCameraObject = cameraOnlyObjectRegex.containsMatchIn(text)
+        val hasConstructionWord = constructionKeywordRegex.containsMatchIn(text)
+        val hasSpeedZoneGenericWord = speedZoneGenericKeywordRegex.containsMatchIn(text)
+        val hasFixedCorrectionHint = fixedCorrectionHintRegex.containsMatchIn(text)
+        val hasErLimit = Regex("""\b\d{2,3}\s*er\b""").containsMatchIn(text)
+
+        // 1) Speed-zone delete / end commands: "Baustelle Ende", "Baustelle löschen", "Schild-Korrektur entfernen"
+        if (!hasCameraObject && (hasConstructionWord || hasSpeedZoneGenericWord)) {
+            val isExplicitDelete = deleteVerbRegex.containsMatchIn(text)
+            val isEndPhrase = endZoneVerbRegex.containsMatchIn(text) && !Regex("""\d{2,3}""").containsMatchIn(text)
+            if (isExplicitDelete || isEndPhrase) {
+                val kind = if (hasConstructionWord) {
+                    SpeedLimitZoneKind.TEMPORARY_CONSTRUCTION
+                } else {
+                    SpeedLimitZoneKind.FIXED_CORRECTION
+                }
+                return ParsedRadarCommand(
+                    rawTranscript = rawTranscript.trim(),
+                    radarType = defaultType,
+                    placement = RadarPlacementOffset.Here,
+                    speedLimitKmh = null,
+                    recognizedKeywords = true,
+                    isPlausibleRadarReport = false,
+                    action = RadarCommandAction.DELETE_SPEED_ZONE,
+                    speedZoneKind = kind
+                )
+            }
+        }
+
+        // 2) Radar delete commands: "Hey Radar lösche den letzten Radar/Blitzer" or "lösche die letzten beiden Einträge"
         if (deleteVerbRegex.containsMatchIn(text) &&
             (deleteObjectRegex.containsMatchIn(text) || deleteLastRegex.containsMatchIn(text) || deleteTwoRegex.containsMatchIn(text))
         ) {
@@ -222,22 +351,54 @@ object GermanRadarCommandParser {
             )
         }
 
+        // 3) Temporary construction speed limit OR fixed speed-sign correction (only when NO radar/camera word is present)
+        val isSpeedZoneCandidate = !hasCameraObject && (
+            hasConstructionWord ||
+                hasSpeedZoneGenericWord ||
+                (hasErLimit && hasFixedCorrectionHint)
+            )
+        if (isSpeedZoneCandidate) {
+            val (placement, placementRange) = detectSpeedZoneStartOffset(text)
+            val (lengthMeters, lengthRange) = detectSpeedZoneLength(text, placementRange)
+            val maskedRanges = listOfNotNull(placementRange, lengthRange)
+            val speedLimit = detectSpeedLimit(text, maskedRanges)
+
+            if (speedLimit != null) {
+                val kind = when {
+                    hasConstructionWord -> SpeedLimitZoneKind.TEMPORARY_CONSTRUCTION
+                    hasFixedCorrectionHint || hasSpeedZoneGenericWord || hasErLimit ->
+                        SpeedLimitZoneKind.FIXED_CORRECTION
+                    else -> SpeedLimitZoneKind.TEMPORARY_CONSTRUCTION
+                }
+                val resolvedLength = lengthMeters ?: when (kind) {
+                    SpeedLimitZoneKind.TEMPORARY_CONSTRUCTION -> SpeedLimitZone.DEFAULT_CONSTRUCTION_LENGTH_METERS
+                    SpeedLimitZoneKind.FIXED_CORRECTION -> {
+                        val behindM = (placement as? RadarPlacementOffset.BehindMeters)?.meters ?: 0.0
+                        maxOf(SpeedLimitZone.DEFAULT_CORRECTION_LENGTH_METERS, behindM + 300.0)
+                    }
+                }
+                return ParsedRadarCommand(
+                    rawTranscript = rawTranscript.trim(),
+                    radarType = defaultType,
+                    placement = placement,
+                    speedLimitKmh = speedLimit,
+                    recognizedKeywords = true,
+                    isPlausibleRadarReport = false,
+                    action = RadarCommandAction.REPORT_SPEED_ZONE,
+                    speedZoneKind = kind,
+                    zoneLengthMeters = resolvedLength
+                )
+            }
+        }
+
+        // 4) Standard radar camera report
         val hasRadarObject = radarObjectRegex.containsMatchIn(text)
         val hasExplicitType = explicitTypeRegex.containsMatchIn(text)
         val hasHereDetail = hereDetailRegex.containsMatchIn(text)
 
-        // Drop filler words before numbers: "vor ca. 200 m" -> "vor 200 m"
-        text = approxFillerRegex.replace(text, "")
-
-        // Normalize common German number words
-        for ((regex, replacement) in numberWords) {
-            text = regex.replace(text, replacement)
-        }
-
-        // Normalize "km/h" / "gramm aha" ASR mistakes before extracting distance vs speed
         val radarType = detectRadarType(text, defaultType)
         val (placement, distanceMatchRange) = detectPlacement(text)
-        val speedLimit = detectSpeedLimit(text, distanceMatchRange)
+        val speedLimit = detectSpeedLimit(text, listOfNotNull(distanceMatchRange))
 
         val recognized = hasWakeOrRadarWord ||
             speedLimit != null ||
@@ -261,6 +422,46 @@ object GermanRadarCommandParser {
         )
     }
 
+    private fun detectSpeedZoneStartOffset(text: String): Pair<RadarPlacementOffset, IntRange?> {
+        behindDistanceRegex.find(text)?.let { match ->
+            val meters = parseMeters(match.groupValues[1], match.groupValues[2], maxMeters = 5_000.0)
+            return RadarPlacementOffset.BehindMeters(meters) to match.range
+        }
+        behindTrailingRegex.find(text)?.let { match ->
+            val meters = parseMeters(match.groupValues[1], match.groupValues[2], maxMeters = 5_000.0)
+            return RadarPlacementOffset.BehindMeters(meters) to match.range
+        }
+        aheadDistanceRegex.find(text)?.let { match ->
+            val meters = parseMeters(match.groupValues[1], match.groupValues[2], maxMeters = 5_000.0)
+            return RadarPlacementOffset.AheadMeters(meters) to match.range
+        }
+        aheadTrailingRegex.find(text)?.let { match ->
+            val meters = parseMeters(match.groupValues[1], match.groupValues[2], maxMeters = 5_000.0)
+            return RadarPlacementOffset.AheadMeters(meters) to match.range
+        }
+        return RadarPlacementOffset.Here to null
+    }
+
+    private fun detectSpeedZoneLength(
+        text: String,
+        excludeRange: IntRange?
+    ): Pair<Double?, IntRange?> {
+        val masked = maskRanges(text, listOfNotNull(excludeRange))
+        zoneLengthExplicitRegex.find(masked)?.let { match ->
+            val meters = parseMeters(match.groupValues[1], match.groupValues[2], maxMeters = 50_000.0)
+            return meters.coerceAtLeast(50.0) to match.range
+        }
+        zoneLengthTrailingRegex.find(masked)?.let { match ->
+            val meters = parseMeters(match.groupValues[1], match.groupValues[2], maxMeters = 50_000.0)
+            return meters.coerceAtLeast(50.0) to match.range
+        }
+        genericDistanceRegex.find(masked)?.let { match ->
+            val meters = parseMeters(match.groupValues[1], match.groupValues[2], maxMeters = 50_000.0)
+            return meters.coerceAtLeast(50.0) to match.range
+        }
+        return null to null
+    }
+
     private fun detectRadarType(text: String, defaultType: RadarType): RadarType {
         return when {
             Regex("""\b(?:ampel|rotlicht|ampelblitzer)\b""").containsMatchIn(text) -> RadarType.RED_LIGHT
@@ -274,7 +475,7 @@ object GermanRadarCommandParser {
     private fun detectPlacement(text: String): Pair<RadarPlacementOffset, IntRange?> {
         // Explicit "vor 100 m" or "100 m zurück" -> behind
         behindDistanceRegex.find(text)?.let { match ->
-            val meters = parseMeters(match.groupValues[1], match.value)
+            val meters = parseMeters(match.groupValues[1], match.groupValues[2])
             return RadarPlacementOffset.BehindMeters(meters) to match.range
         }
         behindTrailingRegex.find(text)?.let { match ->
@@ -311,25 +512,27 @@ object GermanRadarCommandParser {
         return RadarPlacementOffset.Here to null
     }
 
-    private fun parseMeters(valueStr: String, unitHint: String): Double {
+    private fun parseMeters(valueStr: String, unitHint: String, maxMeters: Double = 2_000.0): Double {
         val raw = valueStr.replace(',', '.').toDoubleOrNull() ?: 0.0
         val isKm = Regex("""\bkm\b|kilometer""", RegexOption.IGNORE_CASE).containsMatchIn(unitHint) &&
             !Regex("""km\s*/?\s*h|kmh""", RegexOption.IGNORE_CASE).containsMatchIn(unitHint)
         val meters = if (isKm) raw * 1000.0 else raw
-        return meters.coerceIn(5.0, 2_000.0)
+        return meters.coerceIn(5.0, maxMeters)
     }
 
-    private fun detectSpeedLimit(text: String, distanceMatchRange: IntRange?): Int? {
-        // Mask out distance substring so "vor 100 m" isn't accidentally matched as a speed limit
-        val cleaned = if (distanceMatchRange != null) {
-            buildString {
-                append(text.substring(0, distanceMatchRange.first))
-                append(" ".repeat(distanceMatchRange.last - distanceMatchRange.first + 1))
-                append(text.substring(distanceMatchRange.last + 1))
+    private fun maskRanges(text: String, ranges: List<IntRange>): String {
+        if (ranges.isEmpty()) return text
+        val chars = text.toCharArray()
+        for (r in ranges) {
+            for (i in r.first.coerceAtLeast(0)..r.last.coerceAtMost(chars.lastIndex)) {
+                chars[i] = ' '
             }
-        } else {
-            text
         }
+        return String(chars)
+    }
+
+    private fun detectSpeedLimit(text: String, maskedRanges: List<IntRange>): Int? {
+        val cleaned = maskRanges(text, maskedRanges)
 
         for (pattern in explicitSpeedPatterns) {
             val match = pattern.find(cleaned)
@@ -340,7 +543,7 @@ object GermanRadarCommandParser {
                 }
             }
         }
-        // Bare number fallback ("mobiler Blitzer hier 100"): exactly one leftover number in 10..200
+        // Bare number fallback ("mobiler Blitzer hier 100" / "baustelle 80"): exactly one leftover number in 10..200
         val bare = bareNumberRegex.findAll(cleaned).mapNotNull { it.groupValues[1].toIntOrNull() }.toList()
         if (bare.size == 1 && bare[0] in 10..200) return bare[0]
         return null

@@ -15,13 +15,17 @@ import com.slowsole.app.domain.model.CarBluetoothDevice
 import com.slowsole.app.domain.model.GeoPoint
 import com.slowsole.app.domain.model.RadarCamera
 import com.slowsole.app.domain.model.RadarType
+import com.slowsole.app.domain.model.SpeedLimitZone
+import com.slowsole.app.domain.model.SpeedLimitZoneKind
 import com.slowsole.app.domain.track.GpsBreadcrumbBuffer
 import com.slowsole.app.domain.voice.GermanRadarCommandParser
 import com.slowsole.app.domain.voice.ParsedRadarCommand
+import com.slowsole.app.domain.voice.RadarCommandAction
 import com.slowsole.app.domain.voice.RadarPlacementOffset
 import com.slowsole.app.service.LiveDrivingState
 import com.slowsole.app.service.LocationService
 import com.slowsole.app.simulation.DemoSimulationState
+import com.slowsole.app.tools.CalendarBridgeStatus
 import com.slowsole.app.ui.theme.ThemePaletteConfig
 import com.slowsole.app.ui.util.PermissionAndSystemHelper
 import com.slowsole.app.ui.util.S24PermissionChecklist
@@ -46,6 +50,11 @@ class SlowSoleViewModel(application: Application) : AndroidViewModel(application
 
     val cameras: StateFlow<List<RadarCamera>> = app.radarRepository.allCamerasFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
+
+    val speedZones: StateFlow<List<SpeedLimitZone>> = app.radarRepository.allSpeedZonesFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
+
+    val calendarBridgeStatus: StateFlow<CalendarBridgeStatus> = app.calendarCommandBridge.status
 
     val cachedTiles: StateFlow<List<TileCacheEntity>> = app.radarRepository.cachedTilesFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
@@ -160,6 +169,83 @@ class SlowSoleViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { app.radarRepository.deleteCamera(id) }
     }
 
+    fun reportManualSpeedZone(
+        kind: SpeedLimitZoneKind,
+        speedLimitKmh: Int,
+        lengthMeters: Double,
+        startBehindMeters: Double,
+        label: String
+    ) {
+        viewModelScope.launch {
+            val loc = drivingState.value.currentLocation
+                ?: demoState.value.currentLocation
+            val placement = if (startBehindMeters >= 10.0) {
+                RadarPlacementOffset.BehindMeters(startBehindMeters)
+            } else {
+                RadarPlacementOffset.Here
+            }
+            val parsed = ParsedRadarCommand(
+                rawTranscript = label.ifBlank { "${kind.displayNameDe} $speedLimitKmh km/h" },
+                radarType = RadarType.MOBILE,
+                placement = placement,
+                speedLimitKmh = speedLimitKmh.coerceIn(10, 200),
+                recognizedKeywords = true,
+                isPlausibleRadarReport = false,
+                action = RadarCommandAction.REPORT_SPEED_ZONE,
+                speedZoneKind = kind,
+                zoneLengthMeters = lengthMeters.coerceIn(50.0, 50_000.0)
+            )
+            val buffer = if (app.liveBreadcrumbBuffer.latest() != null) {
+                app.liveBreadcrumbBuffer
+            } else {
+                GpsBreadcrumbBuffer().apply { record(loc) }
+            }
+            val result = app.radarRepository.reportSpeedLimitZone(
+                command = parsed,
+                breadcrumbBuffer = buffer,
+                fallbackLocation = loc,
+                contributorSignature = settings.value.osmContributorSignature,
+                allowOsmSubmission = settings.value.allowOsmSubmissions,
+                isDemoMode = false,
+                defaultConstructionLengthMeters = settings.value.defaultConstructionLengthMeters
+            )
+            _snackbarMessage.value = result.confirmationSpeechDe
+        }
+    }
+
+    fun deleteSpeedZone(id: String) {
+        viewModelScope.launch { app.radarRepository.deleteSpeedZone(id) }
+    }
+
+    fun retrySpeedZoneOsmSubmission(zone: SpeedLimitZone) {
+        viewModelScope.launch {
+            if (!settings.value.allowOsmSubmissions) {
+                _snackbarMessage.value = "OSM-Upload ist in Optionen → OpenStreetMap ausgeschaltet"
+                return@launch
+            }
+            val res = app.radarRepository.submitSpeedZoneToOsm(zone, settings.value.osmContributorSignature)
+            _snackbarMessage.value = res.fold(
+                onSuccess = { "Schild-Korrektur an OpenStreetMap gemeldet (Hinweis #$it)" },
+                onFailure = { "OSM-Upload fehlgeschlagen: ${it.message}" }
+            )
+        }
+    }
+
+    fun scanCalendarBridgeNow() {
+        viewModelScope.launch {
+            val handled = app.calendarCommandBridge.scanAndConsumePendingEvents()
+            _snackbarMessage.value = if (handled > 0) {
+                "$handled [SlowSole]-Kalenderbefehl(e) verarbeitet"
+            } else {
+                "Keine neuen [SlowSole]-Termine im Kalender gefunden"
+            }
+        }
+    }
+
+    fun showNotice(message: String) {
+        _snackbarMessage.value = message
+    }
+
     fun retryOsmSubmission(camera: RadarCamera) {
         viewModelScope.launch {
             if (!settings.value.allowOsmSubmissions) {
@@ -213,6 +299,14 @@ class SlowSoleViewModel(application: Application) : AndroidViewModel(application
     fun setStage1Sound(id: String) = viewModelScope.launch { app.settingsRepository.setStage1SoundId(id) }
     fun setStage2Sound(id: String) = viewModelScope.launch { app.settingsRepository.setStage2SoundId(id) }
     fun setAudioOutput(mode: AudioOutputMode) = viewModelScope.launch { app.settingsRepository.setAudioOutputMode(mode) }
+    fun setCalendarBridgeEnabled(enabled: Boolean) = viewModelScope.launch {
+        app.settingsRepository.setCalendarBridgeEnabled(enabled)
+        if (enabled) app.calendarCommandBridge.triggerScan()
+    }
+    fun setCalendarBridgeAutoDelete(enabled: Boolean) =
+        viewModelScope.launch { app.settingsRepository.setCalendarBridgeAutoDelete(enabled) }
+    fun setDefaultConstructionLengthMeters(meters: Double) =
+        viewModelScope.launch { app.settingsRepository.setDefaultConstructionLengthMeters(meters) }
     fun setDefaultReportedRadarType(type: RadarType) = viewModelScope.launch { app.settingsRepository.setDefaultReportedRadarType(type) }
     fun setAutoFetchOsm(enabled: Boolean) = viewModelScope.launch { app.settingsRepository.setAutoFetchOsmEnabled(enabled) }
     fun setAllowOsmSubmissions(enabled: Boolean) = viewModelScope.launch {

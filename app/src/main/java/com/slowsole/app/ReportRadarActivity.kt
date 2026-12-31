@@ -89,7 +89,7 @@ class ReportRadarActivity : ComponentActivity() {
         val cleaned = raw.replace("\r\n", "\n").replace('`', ' ').trim()
         if (cleaned.isBlank()) return null
         val keyword = Regex(
-            """\b(?:blitzer\w*|radar\w*|ampel\w*|stativ\w*|anhänger\w*|anhaenger\w*|streckenradar\w*|section|lösch\w*|entfern\w*)\b""",
+            """\b(?:blitzer\w*|radar\w*|ampel\w*|stativ\w*|anhänger\w*|anhaenger\w*|streckenradar\w*|section|baustelle\w*|temporär\w*|temporaer\w*|tempolimit\w*|schild\w*|korrektur\w*|lösch\w*|entfern\w*)\b""",
             RegexOption.IGNORE_CASE
         )
         val line = cleaned.lines()

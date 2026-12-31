@@ -2,6 +2,7 @@ package com.slowsole.app.data.osm
 
 import com.slowsole.app.domain.model.RadarCamera
 import com.slowsole.app.domain.model.RadarType
+import com.slowsole.app.domain.model.SpeedLimitZone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
@@ -26,12 +27,30 @@ class OsmNoteSubmissionClient(
     suspend fun submitFixedCameraNote(
         camera: RadarCamera,
         contributorSignature: String
+    ): Result<OsmNoteResult> = postNote(
+        lat = camera.latitude,
+        lon = camera.longitude,
+        text = buildNoteText(camera, contributorSignature)
+    )
+
+    suspend fun submitSpeedLimitCorrectionNote(
+        zone: SpeedLimitZone,
+        contributorSignature: String
+    ): Result<OsmNoteResult> = postNote(
+        lat = zone.startLat,
+        lon = zone.startLon,
+        text = buildSpeedLimitCorrectionNoteText(zone, contributorSignature)
+    )
+
+    private suspend fun postNote(
+        lat: Double,
+        lon: Double,
+        text: String
     ): Result<OsmNoteResult> = withContext(Dispatchers.IO) {
         try {
-            val text = buildNoteText(camera, contributorSignature)
             val body = FormBody.Builder()
-                .add("lat", String.format(Locale.US, "%.6f", camera.latitude))
-                .add("lon", String.format(Locale.US, "%.6f", camera.longitude))
+                .add("lat", String.format(Locale.US, "%.6f", lat))
+                .add("lon", String.format(Locale.US, "%.6f", lon))
                 .add("text", text)
                 .build()
 
@@ -79,6 +98,14 @@ class OsmNoteSubmissionClient(
             return "Stationärer Blitzer gemeldet via SlowSole ($signature)\n" +
                 "Vorgeschlagene Tags: $osmTagHint$speedPart$dirPart$labelPart\n" +
                 "#slowsole #speed_camera"
+        }
+
+        fun buildSpeedLimitCorrectionNoteText(zone: SpeedLimitZone, signature: String): String {
+            val dirPart = zone.headingDegrees?.let { "\nFahrtrichtung: ${it.toInt()}°" } ?: ""
+            val labelPart = zone.label?.takeIf { it.isNotBlank() }?.let { "\nHinweis: $it" } ?: ""
+            return "Tempolimit-Korrektur gemeldet via SlowSole ($signature)\n" +
+                "Vorgeschlagener Tag: maxspeed=${zone.speedLimitKmh} (Beginn an dieser Position, ca. ${zone.lengthMeters.toInt()} m)$dirPart$labelPart\n" +
+                "#slowsole #maxspeed"
         }
 
         fun buildOsmMapUrl(lat: Double, lon: Double): String =

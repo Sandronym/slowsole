@@ -5,19 +5,25 @@ import com.slowsole.app.audio.AlertVibrator
 import com.slowsole.app.data.repository.RadarRepository
 import com.slowsole.app.data.settings.UserSettings
 import com.slowsole.app.domain.geo.GeoMath
+import com.slowsole.app.domain.model.ActiveSpeedLimitMatch
 import com.slowsole.app.domain.model.GeoPoint
 import com.slowsole.app.domain.model.OsmSyncStatus
 import com.slowsole.app.domain.model.RadarCamera
 import com.slowsole.app.domain.model.RadarMatch
 import com.slowsole.app.domain.model.RadarSource
 import com.slowsole.app.domain.model.RadarType
+import com.slowsole.app.domain.model.SpeedLimitSignExtension
+import com.slowsole.app.domain.model.SpeedLimitZone
+import com.slowsole.app.domain.model.SpeedLimitZoneKind
 import com.slowsole.app.domain.model.WarningLevel
 import com.slowsole.app.domain.service.GpsPowerMode
 import com.slowsole.app.domain.service.GpsPowerPolicy
 import com.slowsole.app.domain.track.GpsBreadcrumbBuffer
 import com.slowsole.app.domain.voice.GermanRadarCommandParser
+import com.slowsole.app.domain.voice.ParsedRadarCommand
 import com.slowsole.app.domain.warning.SpeedWarningEngine
 import com.slowsole.app.overlay.WarningOverlayManager
+import com.slowsole.app.tools.CalendarCommandBridge
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -57,6 +63,8 @@ data class DemoSimulationState(
     val manualSpeedKmh: Float = 55f,
     val currentSpeedKmh: Float = 0f,
     val currentSpeedLimitKmh: Int = 50,
+    val signExtension: SpeedLimitSignExtension = SpeedLimitSignExtension.NONE,
+    val activeSpeedZone: ActiveSpeedLimitMatch? = null,
     val currentZoneTitleDe: String = "Innerorts (50 km/h)",
     val currentBearingDegrees: Float = 0f,
     val currentLocation: GeoPoint = GeoPoint(48.1351, 11.5820),
@@ -66,6 +74,7 @@ data class DemoSimulationState(
     val nearestRadar: RadarMatch? = null,
     val gpsPowerMode: GpsPowerMode = GpsPowerMode.DRIVING,
     val trackRadars: List<RadarCamera> = emptyList(),
+    val customSpeedZones: List<SpeedLimitZone> = emptyList(),
     val userAddedRadarCount: Int = 0,
     val useRealOverlayAndAlerts: Boolean = true,
     val eventLog: List<String> = emptyList()
@@ -80,7 +89,8 @@ class TestTrackSimulator(
     private val radarRepository: RadarRepository,
     private val overlayManager: WarningOverlayManager,
     private val audioPlayer: AlertAudioPlayer,
-    private val vibrator: AlertVibrator
+    private val vibrator: AlertVibrator,
+    private val calendarCommandBridge: CalendarCommandBridge? = null
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var loopJob: Job? = null
@@ -100,6 +110,7 @@ class TestTrackSimulator(
     val trackSamples: List<DemoTrackPoint> = generateCurvedTrackSamples()
 
     private var customRadars: MutableList<RadarCamera> = mutableListOf()
+    private var customSpeedZones: MutableList<SpeedLimitZone> = mutableListOf()
     private val baseRadars: List<RadarCamera> = createBaseTrackRadars()
     private var latestSettings: UserSettings = UserSettings()
     private var simTimeMs: Long = 0L
@@ -131,6 +142,7 @@ class TestTrackSimulator(
             seedInitialBreadcrumb(sampleAt(_state.value.distanceMeters))
         }
         _state.value = _state.value.copy(isRunning = true)
+        calendarCommandBridge?.start("demo")
         if (_state.value.useRealOverlayAndAlerts) {
             overlayManager.startSession(alwaysOnDimmed = settings.alwaysOnDimmedSignOverlay)
         }
@@ -148,6 +160,7 @@ class TestTrackSimulator(
     fun pause() {
         loopJob?.cancel()
         loopJob = null
+        calendarCommandBridge?.stop("demo")
         overlayManager.hide()
         vibrator.cancel()
         _state.value = _state.value.copy(isRunning = false)
@@ -157,12 +170,14 @@ class TestTrackSimulator(
     fun reset() {
         loopJob?.cancel()
         loopJob = null
+        calendarCommandBridge?.stop("demo")
         overlayManager.hide()
         vibrator.cancel()
         warningEngine.reset()
         powerPolicy.reset()
         breadcrumbBuffer.clear()
         customRadars.clear()
+        customSpeedZones.clear()
         simTimeMs = 0L
         val startSample = sampleAt(0.0)
         _state.value = DemoSimulationState(
@@ -171,6 +186,7 @@ class TestTrackSimulator(
             useRealOverlayAndAlerts = _state.value.useRealOverlayAndAlerts,
             currentLocation = startSample.toGeoPoint(0f, 0L),
             trackRadars = baseRadars,
+            customSpeedZones = emptyList(),
             eventLog = listOf("Teststrecke zurückgesetzt (6,2 km · 4 voreingestellte Radare)")
         )
     }
@@ -224,12 +240,69 @@ class TestTrackSimulator(
     }
 
     /**
-     * Processes a spoken or typed German radar report directly on the test track using the
-     * exact same parser, GPS breadcrumb backtracking, and confirmation TTS as live driving.
+     * Processes a spoken, calendar-bridged, or typed German command directly on the test track using
+     * the exact same parser, GPS breadcrumb backtracking, and confirmation text as live driving.
      */
-    suspend fun reportRadarOnDemoTrack(rawCommand: String, settings: UserSettings): String {
+    suspend fun reportRadarOnDemoTrack(
+        rawCommand: String,
+        settings: UserSettings,
+        preParsed: ParsedRadarCommand? = null
+    ): String {
         latestSettings = settings
-        val parsed = GermanRadarCommandParser.parse(rawCommand, settings.defaultReportedRadarType)
+        val parsed = preParsed ?: GermanRadarCommandParser.parse(rawCommand, settings.defaultReportedRadarType)
+        val currentSample = sampleAt(_state.value.distanceMeters)
+        val fallbackLoc = currentSample.toGeoPoint(_state.value.currentSpeedKmh, System.currentTimeMillis())
+
+        if (parsed.isSpeedZoneDelete) {
+            val active = GeoMath.findActiveSpeedLimitZone(
+                lat = fallbackLoc.latitude,
+                lon = fallbackLoc.longitude,
+                headingDegrees = fallbackLoc.bearingDegrees,
+                zones = customSpeedZones,
+                nowMs = System.currentTimeMillis()
+            )?.zone
+            val target = active
+                ?: parsed.speedZoneKind?.let { k -> customSpeedZones.lastOrNull { it.kind == k } }
+                ?: customSpeedZones.lastOrNull()
+            val deletedCount = if (target != null && customSpeedZones.remove(target)) 1 else 0
+            _state.value = _state.value.copy(
+                customSpeedZones = customSpeedZones.toList(),
+                signExtension = SpeedLimitSignExtension.NONE,
+                activeSpeedZone = null
+            )
+            val confirmation = parsed.buildSpeedZoneDeleteConfirmation(deletedCount)
+            appendLog("Tempolimit: $confirmation")
+            return confirmation
+        }
+
+        if (parsed.isSpeedZoneReport) {
+            val res = radarRepository.reportSpeedLimitZone(
+                command = parsed,
+                breadcrumbBuffer = breadcrumbBuffer,
+                fallbackLocation = fallbackLoc,
+                contributorSignature = settings.osmContributorSignature,
+                allowOsmSubmission = false,
+                isDemoMode = true,
+                defaultConstructionLengthMeters = settings.defaultConstructionLengthMeters
+            )
+            customSpeedZones.add(res.zone)
+            val matchNow = GeoMath.findActiveSpeedLimitZone(
+                lat = fallbackLoc.latitude,
+                lon = fallbackLoc.longitude,
+                headingDegrees = fallbackLoc.bearingDegrees,
+                zones = customSpeedZones,
+                nowMs = System.currentTimeMillis()
+            )
+            _state.value = _state.value.copy(
+                customSpeedZones = customSpeedZones.toList(),
+                currentSpeedLimitKmh = matchNow?.zone?.speedLimitKmh ?: _state.value.currentSpeedLimitKmh,
+                signExtension = matchNow?.zone?.toSignExtension() ?: _state.value.signExtension,
+                activeSpeedZone = matchNow
+            )
+            appendLog("Tempolimit: ${res.confirmationSpeechDe}")
+            return res.confirmationSpeechDe
+        }
+
         if (parsed.isDeleteCommand) {
             val deleted = ArrayList<RadarCamera>()
             repeat(parsed.action.deleteCount) {
@@ -245,8 +318,6 @@ class TestTrackSimulator(
             appendLog("Gelöscht: $confirmation")
             return confirmation
         }
-        val currentSample = sampleAt(_state.value.distanceMeters)
-        val fallbackLoc = currentSample.toGeoPoint(_state.value.currentSpeedKmh, System.currentTimeMillis())
 
         val result = radarRepository.reportRadar(
             command = parsed,
@@ -296,12 +367,45 @@ class TestTrackSimulator(
         }
 
         val allRadars = baseRadars + customRadars
+        val customActiveZone = GeoMath.findActiveSpeedLimitZone(
+            lat = geoPoint.latitude,
+            lon = geoPoint.longitude,
+            headingDegrees = geoPoint.bearingDegrees,
+            zones = customSpeedZones,
+            nowMs = simTimeMs
+        )
+        // Built-in demo construction stretch (3900..5200 m) also displays the construction sign extension
+        val builtInConstructionMatch = if (customActiveZone == null && nextDist in 3_900.0..5_200.0) {
+            ActiveSpeedLimitMatch(
+                zone = SpeedLimitZone(
+                    id = "demo_builtin_construction",
+                    startLat = geoPoint.latitude,
+                    startLon = geoPoint.longitude,
+                    endLat = geoPoint.latitude,
+                    endLon = geoPoint.longitude,
+                    headingDegrees = geoPoint.bearingDegrees,
+                    lengthMeters = 1_300.0,
+                    speedLimitKmh = 80,
+                    kind = SpeedLimitZoneKind.TEMPORARY_CONSTRUCTION,
+                    source = RadarSource.DEMO,
+                    label = "Demo-Baustelle (80)",
+                    createdAtMs = simTimeMs
+                ),
+                distanceToCorridorMeters = 0.0,
+                remainingMeters = (5_200.0 - nextDist).coerceAtLeast(0.0)
+            )
+        } else {
+            null
+        }
+        val activeSpeedZone = customActiveZone ?: builtInConstructionMatch
+
         val evaluation = warningEngine.evaluate(
             location = geoPoint,
             roadSpeedLimitKmh = sample.speedLimitKmh,
             radars = allRadars,
             config = latestSettings.toWarningConfig(),
-            nowMs = simTimeMs
+            nowMs = simTimeMs,
+            activeSpeedZone = activeSpeedZone
         )
 
         if (current.useRealOverlayAndAlerts) {
@@ -339,7 +443,9 @@ class TestTrackSimulator(
             distanceMeters = nextDist,
             currentSpeedKmh = targetSpeedKmh,
             currentSpeedLimitKmh = evaluation.speedLimitKmh ?: sample.speedLimitKmh,
-            currentZoneTitleDe = sample.zoneTitleDe,
+            signExtension = evaluation.signExtension,
+            activeSpeedZone = evaluation.activeSpeedZone,
+            currentZoneTitleDe = customActiveZone?.zone?.label ?: sample.zoneTitleDe,
             currentBearingDegrees = sample.bearingDegrees,
             currentLocation = geoPoint,
             overspeedPercent = evaluation.overspeedPercent,
@@ -347,7 +453,8 @@ class TestTrackSimulator(
             warningReason = evaluation.reason,
             nearestRadar = evaluation.nearestRadar,
             gpsPowerMode = powerPolicy.mode(),
-            trackRadars = allRadars
+            trackRadars = allRadars,
+            customSpeedZones = customSpeedZones.toList()
         )
     }
 

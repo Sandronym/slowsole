@@ -1,8 +1,10 @@
 package com.slowsole.app.domain.geo
 
+import com.slowsole.app.domain.model.ActiveSpeedLimitMatch
 import com.slowsole.app.domain.model.BoundingBox
 import com.slowsole.app.domain.model.GeoPoint
 import com.slowsole.app.domain.model.RoadSpeedSegment
+import com.slowsole.app.domain.model.SpeedLimitZone
 import com.slowsole.app.domain.model.TileKey
 import kotlin.math.abs
 import kotlin.math.asin
@@ -271,5 +273,65 @@ object GeoMath {
             }
         }
         return bestSegment
+    }
+
+    /**
+     * Checks whether the vehicle is currently inside a user-reported temporary construction zone
+     * or fixed speed-limit correction corridor (start -> end).
+     * Prefers temporary construction overrides over fixed corrections, then newest entry.
+     */
+    fun findActiveSpeedLimitZone(
+        lat: Double,
+        lon: Double,
+        headingDegrees: Float?,
+        zones: List<SpeedLimitZone>,
+        nowMs: Long,
+        maxCorridorDistanceMeters: Double = 55.0,
+        headingToleranceDegrees: Double = 70.0
+    ): ActiveSpeedLimitMatch? {
+        var best: ActiveSpeedLimitMatch? = null
+
+        for (zone in zones) {
+            if (zone.isExpired(nowMs)) continue
+
+            val dist = pointToSegmentDistanceMeters(
+                pLat = lat,
+                pLon = lon,
+                aLat = zone.startLat,
+                aLon = zone.startLon,
+                bLat = zone.endLat,
+                bLon = zone.endLon
+            )
+            if (dist > maxCorridorDistanceMeters) continue
+
+            if (headingDegrees != null && zone.headingDegrees != null) {
+                val angleDiff = angularDifferenceDegrees(headingDegrees.toDouble(), zone.headingDegrees.toDouble())
+                if (angleDiff > headingToleranceDegrees) continue
+            }
+
+            val distFromStart = haversineDistanceMeters(zone.startLat, zone.startLon, lat, lon)
+            val remaining = (zone.lengthMeters - distFromStart).coerceAtLeast(0.0)
+            val candidate = ActiveSpeedLimitMatch(
+                zone = zone,
+                distanceToCorridorMeters = dist,
+                remainingMeters = remaining
+            )
+
+            if (best == null) {
+                best = candidate
+            } else {
+                // Temporary construction zones take precedence over fixed corrections; ties broken by newest
+                val candTemp = candidate.zone.isTemporary
+                val bestTemp = best.zone.isTemporary
+                val better = when {
+                    candTemp != bestTemp -> candTemp
+                    candidate.zone.createdAtMs != best.zone.createdAtMs ->
+                        candidate.zone.createdAtMs > best.zone.createdAtMs
+                    else -> candidate.distanceToCorridorMeters < best.distanceToCorridorMeters
+                }
+                if (better) best = candidate
+            }
+        }
+        return best
     }
 }

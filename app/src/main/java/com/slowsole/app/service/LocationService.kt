@@ -34,6 +34,7 @@ import com.slowsole.app.R
 import com.slowsole.app.SlowSoleApplication
 import com.slowsole.app.data.settings.UserSettings
 import com.slowsole.app.domain.model.GeoPoint
+import com.slowsole.app.domain.model.SpeedLimitSignExtension
 import com.slowsole.app.domain.model.WarningLevel
 import com.slowsole.app.domain.service.GpsPowerMode
 import com.slowsole.app.domain.service.GpsPowerPolicy
@@ -82,6 +83,7 @@ class LocationService : Service() {
     private var lastNotifiedLimit: Int? = null
     private var lastNotifiedLevel: WarningLevel = WarningLevel.NONE
     private var lastNotifiedHadRadar: Boolean = false
+    private var lastNotifiedSignExt: SpeedLimitSignExtension = SpeedLimitSignExtension.NONE
 
     private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
@@ -200,6 +202,7 @@ class LocationService : Service() {
             }
 
             requestLocationUpdatesForMode(GpsPowerMode.DRIVING)
+            app.calendarCommandBridge.start("live")
 
             // Purge expired 24h mobile cameras & only retry OSM queue when uploads are explicitly enabled
             val settingsAtStart = currentSettings
@@ -267,6 +270,11 @@ class LocationService : Service() {
             lon = point.longitude,
             headingDegrees = point.bearingDegrees
         )
+        val activeSpeedZone = app.radarRepository.resolveActiveSpeedLimitZone(
+            lat = point.latitude,
+            lon = point.longitude,
+            headingDegrees = point.bearingDegrees
+        )
         val nearbyRadars = app.radarRepository.getActiveRadarsNear(point.latitude, point.longitude)
 
         val evaluation = warningEngine.evaluate(
@@ -274,7 +282,8 @@ class LocationService : Service() {
             roadSpeedLimitKmh = roadSegment?.speedLimitKmh,
             radars = nearbyRadars,
             config = settings.toWarningConfig(),
-            nowMs = point.timestampMs
+            nowMs = point.timestampMs,
+            activeSpeedZone = activeSpeedZone
         )
 
         // Floating square overlay over other apps (suppressed while SlowSole is open)
@@ -313,6 +322,8 @@ class LocationService : Service() {
                 currentSpeedKmh = point.speedKmh,
                 currentSpeedLimitKmh = evaluation.speedLimitKmh,
                 currentRoadName = roadSegment?.roadName,
+                signExtension = evaluation.signExtension,
+                activeSpeedZone = evaluation.activeSpeedZone,
                 overspeedPercent = evaluation.overspeedPercent,
                 warningLevel = evaluation.level,
                 warningReason = evaluation.reason,
@@ -328,20 +339,23 @@ class LocationService : Service() {
         val significantChange = evaluation.shouldTriggerAlert ||
             evaluation.speedLimitKmh != lastNotifiedLimit ||
             evaluation.level != lastNotifiedLevel ||
-            hasRadar != lastNotifiedHadRadar
+            hasRadar != lastNotifiedHadRadar ||
+            evaluation.signExtension != lastNotifiedSignExt
         val minIntervalMs = if (hasRadar) 1_500L else 2_000L
         if (now - lastNotificationUpdateMs >= minIntervalMs || significantChange) {
             lastNotificationUpdateMs = now
             lastNotifiedLimit = evaluation.speedLimitKmh
             lastNotifiedLevel = evaluation.level
             lastNotifiedHadRadar = hasRadar
+            lastNotifiedSignExt = evaluation.signExtension
             notificationManager.notify(
                 NOTIFICATION_ID,
                 buildNotification(
                     speedKmh = point.speedKmh,
                     speedLimitKmh = evaluation.speedLimitKmh,
                     warningLevel = evaluation.level,
-                    radarDistanceMeters = radarDistM
+                    radarDistanceMeters = radarDistM,
+                    signExtension = evaluation.signExtension
                 )
             )
         }
@@ -360,6 +374,8 @@ class LocationService : Service() {
         lastNotifiedLimit = null
         lastNotifiedLevel = WarningLevel.NONE
         lastNotifiedHadRadar = false
+        lastNotifiedSignExt = SpeedLimitSignExtension.NONE
+        app.calendarCommandBridge.stop("live")
         if (locationUpdatesActive) {
             runCatching { fusedClient.removeLocationUpdates(locationCallback) }
             locationUpdatesActive = false
@@ -402,7 +418,8 @@ class LocationService : Service() {
         speedKmh: Float,
         speedLimitKmh: Int?,
         warningLevel: WarningLevel,
-        radarDistanceMeters: Int?
+        radarDistanceMeters: Int?,
+        signExtension: SpeedLimitSignExtension = SpeedLimitSignExtension.NONE
     ): Notification {
         val openIntent = PendingIntent.getActivity(
             this,
@@ -425,7 +442,7 @@ class LocationService : Service() {
             warningLevel = warningLevel,
             radarDistanceMeters = radarDistanceMeters
         )
-        val signBitmap = renderSignBitmap(content.signLabel, content.isWarning)
+        val signBitmap = renderSignBitmap(content.signLabel, content.isWarning, signExtension)
         val collapsedViews = populateNotificationViews(R.layout.notification_driving, content, signBitmap)
         val expandedViews = populateNotificationViews(R.layout.notification_driving_expanded, content, signBitmap)
 
@@ -469,8 +486,12 @@ class LocationService : Service() {
         }
     }
 
-    /** Round speed-limit sign as notification picture (user sign colors; red/white/black while warning). */
-    private fun renderSignBitmap(label: String, warning: Boolean): Bitmap {
+    /** Round speed-limit sign as notification picture (with optional amber/blue extension badge). */
+    private fun renderSignBitmap(
+        label: String,
+        warning: Boolean,
+        signExtension: SpeedLimitSignExtension = SpeedLimitSignExtension.NONE
+    ): Bitmap {
         val size = (64 * resources.displayMetrics.density).roundToInt().coerceAtLeast(96)
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -489,8 +510,28 @@ class LocationService : Service() {
         paint.typeface = Typeface.DEFAULT_BOLD
         paint.textAlign = Paint.Align.CENTER
         paint.textSize = size * if (label.length >= 3) 0.34f else 0.42f
-        val baseline = radius - (paint.descent() + paint.ascent()) / 2f
+        val centerY = if (signExtension != SpeedLimitSignExtension.NONE) radius * 0.90f else radius
+        val baseline = centerY - (paint.descent() + paint.ascent()) / 2f
         canvas.drawText(label, radius, baseline, paint)
+
+        if (signExtension != SpeedLimitSignExtension.NONE) {
+            val pillW = size * 0.86f
+            val pillH = size * 0.25f
+            val left = (size - pillW) / 2f
+            val top = size - pillH - size * 0.02f
+            val rect = android.graphics.RectF(left, top, left + pillW, top + pillH)
+            paint.color = if (signExtension == SpeedLimitSignExtension.CONSTRUCTION) {
+                Color.parseColor("#FFFACC15")
+            } else {
+                Color.parseColor("#FF2563EB")
+            }
+            canvas.drawRoundRect(rect, pillH * 0.4f, pillH * 0.4f, paint)
+            paint.color = if (signExtension == SpeedLimitSignExtension.CONSTRUCTION) Color.BLACK else Color.WHITE
+            paint.textSize = pillH * 0.62f
+            val badgeText = if (signExtension == SpeedLimitSignExtension.CONSTRUCTION) "BAUST." else "KORR."
+            val bBase = rect.centerY() - (paint.descent() + paint.ascent()) / 2f
+            canvas.drawText(badgeText, rect.centerX(), bBase, paint)
+        }
         return bitmap
     }
 

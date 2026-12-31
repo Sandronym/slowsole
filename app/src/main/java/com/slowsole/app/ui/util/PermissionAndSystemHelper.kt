@@ -21,7 +21,9 @@ data class S24PermissionChecklist(
     val postNotifications: Boolean,
     val batteryOptimizationIgnored: Boolean,
     /** Android 14+: needed so the Always-On view can appear on the lock screen. */
-    val fullScreenIntent: Boolean = true
+    val fullScreenIntent: Boolean = true,
+    /** Optional: needed for the OK-Google Calendar Bridge (read & auto-delete [SlowSole] helper events). */
+    val calendarReadWrite: Boolean = false
 ) {
     val criticalMissingCount: Int
         get() = listOf(
@@ -65,6 +67,9 @@ object PermissionAndSystemHelper {
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val batteryIgnored = pm?.isIgnoringBatteryOptimizations(context.packageName) ?: false
 
+        val calendarOk = hasPermission(context, Manifest.permission.READ_CALENDAR) &&
+            hasPermission(context, Manifest.permission.WRITE_CALENDAR)
+
         return S24PermissionChecklist(
             fineLocation = fine,
             backgroundLocation = background,
@@ -72,7 +77,8 @@ object PermissionAndSystemHelper {
             overlayPermission = overlay,
             postNotifications = notifications,
             batteryOptimizationIgnored = batteryIgnored,
-            fullScreenIntent = canUseFullScreenIntent(context)
+            fullScreenIntent = canUseFullScreenIntent(context),
+            calendarReadWrite = calendarOk
         )
     }
 

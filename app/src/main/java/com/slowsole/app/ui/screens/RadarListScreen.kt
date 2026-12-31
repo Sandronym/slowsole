@@ -58,6 +58,8 @@ import com.slowsole.app.domain.model.OsmSyncStatus
 import com.slowsole.app.domain.model.RadarCamera
 import com.slowsole.app.domain.model.RadarSource
 import com.slowsole.app.domain.model.RadarType
+import com.slowsole.app.domain.model.SpeedLimitZone
+import com.slowsole.app.domain.model.SpeedLimitZoneKind
 import com.slowsole.app.ui.theme.RegisterRgbScroll
 import com.slowsole.app.ui.theme.RgbPart
 import com.slowsole.app.ui.theme.ThemeField
@@ -67,6 +69,7 @@ import com.slowsole.app.ui.util.PermissionAndSystemHelper
 
 private enum class RadarFilter(val labelDe: String) {
     ALL("Alle"),
+    SPEED_ZONES("Tempolimits"),
     MOBILE("Mobil (24h)"),
     FIXED("Fest"),
     PENDING_OSM("OSM offen")
@@ -76,14 +79,18 @@ private enum class RadarFilter(val labelDe: String) {
 @Composable
 fun RadarListScreen(
     cameras: List<RadarCamera>,
+    speedZones: List<SpeedLimitZone>,
     cachedTiles: List<TileCacheEntity>,
     osmCacheStatus: OsmCacheStatus,
     allowOsmSubmission: Boolean,
     onRefreshOsmNow: () -> Unit,
     onClearOsmCache: () -> Unit,
     onAddManualRadar: (RadarType, Int?, String) -> Unit,
+    onAddManualSpeedZone: (SpeedLimitZoneKind, Int, Double, Double, String) -> Unit,
     onRetryOsmSync: (RadarCamera) -> Unit,
-    onDeleteCamera: (String) -> Unit
+    onRetrySpeedZoneOsmSync: (SpeedLimitZone) -> Unit,
+    onDeleteCamera: (String) -> Unit,
+    onDeleteSpeedZone: (String) -> Unit
 ) {
     val context = LocalContext.current
     val colors = slowSoleColors
@@ -92,14 +99,25 @@ fun RadarListScreen(
     var filter by remember { mutableStateOf(RadarFilter.ALL) }
     var showAddDialog by remember { mutableStateOf(false) }
 
-    val filtered = remember(cameras, filter) {
+    val filteredCameras = remember(cameras, filter) {
         when (filter) {
             RadarFilter.ALL -> cameras
+            RadarFilter.SPEED_ZONES -> emptyList()
             RadarFilter.MOBILE -> cameras.filter { it.type == RadarType.MOBILE }
             RadarFilter.FIXED -> cameras.filter { it.type != RadarType.MOBILE }
             RadarFilter.PENDING_OSM -> cameras.filter {
                 it.osmSyncStatus == OsmSyncStatus.PENDING || it.osmSyncStatus == OsmSyncStatus.FAILED
             }
+        }
+    }
+    val filteredZones = remember(speedZones, filter) {
+        when (filter) {
+            RadarFilter.ALL, RadarFilter.SPEED_ZONES -> speedZones
+            RadarFilter.PENDING_OSM -> speedZones.filter {
+                it.osmSyncStatus == OsmSyncStatus.PENDING || it.osmSyncStatus == OsmSyncStatus.FAILED
+            }
+            RadarFilter.MOBILE -> speedZones.filter { it.isTemporary }
+            RadarFilter.FIXED -> speedZones.filter { !it.isTemporary }
         }
     }
 
@@ -129,7 +147,7 @@ fun RadarListScreen(
                         modifier = Modifier.rgbField(ThemeField.BACKGROUND, RgbPart.TEXT)
                     )
                     Text(
-                        text = "${cameras.size} Einträge · ${cachedTiles.size} Kacheln im Cache",
+                        text = "${cameras.size} Blitzer · ${speedZones.size} Tempolimits · ${cachedTiles.size} Kacheln",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onBackground.copy(alpha = 0.75f)
                     )
@@ -275,7 +293,7 @@ fun RadarListScreen(
             }
         }
 
-        if (filtered.isEmpty()) {
+        if (filteredCameras.isEmpty() && filteredZones.isEmpty()) {
             item {
                 Card(
                     modifier = Modifier
@@ -306,7 +324,7 @@ fun RadarListScreen(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Lade oben deine Umgebung aus OpenStreetMap oder melde einen Blitzer per Sprache („Hey Radar“).",
+                            text = "Lade oben deine Umgebung aus OpenStreetMap oder melde Blitzer & Baustellen per „OK Google“ oder über „Melden“.",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurface.copy(alpha = 0.75f),
                             textAlign = TextAlign.Center
@@ -315,7 +333,20 @@ fun RadarListScreen(
                 }
             }
         } else {
-            items(filtered, key = { it.id }) { camera ->
+            items(filteredZones, key = { "zone_${it.id}" }) { zone ->
+                SpeedLimitZoneRow(
+                    zone = zone,
+                    allowOsmSubmission = allowOsmSubmission,
+                    onRetryOsm = { onRetrySpeedZoneOsmSync(zone) },
+                    onOpenOnOsm = {
+                        val url = zone.osmNoteId?.let { "https://www.openstreetmap.org/note/$it" }
+                            ?: OsmNoteSubmissionClient.buildOsmMapUrl(zone.startLat, zone.startLon)
+                        PermissionAndSystemHelper.openUrlInBrowser(context, url)
+                    },
+                    onDelete = { onDeleteSpeedZone(zone.id) }
+                )
+            }
+            items(filteredCameras, key = { it.id }) { camera ->
                 RadarCameraRow(
                     camera = camera,
                     allowOsmSubmission = allowOsmSubmission,
@@ -332,12 +363,16 @@ fun RadarListScreen(
     }
 
     if (showAddDialog) {
-        AddRadarDialog(
+        AddRadarOrZoneDialog(
             allowOsmSubmission = allowOsmSubmission,
             onDismiss = { showAddDialog = false },
-            onConfirm = { type, limit, label ->
+            onConfirmRadar = { type, limit, label ->
                 showAddDialog = false
                 onAddManualRadar(type, limit, label)
+            },
+            onConfirmSpeedZone = { kind, limit, lengthM, behindM, label ->
+                showAddDialog = false
+                onAddManualSpeedZone(kind, limit, lengthM, behindM, label)
             }
         )
     }
@@ -466,70 +501,265 @@ private fun RadarCameraRow(
     }
 }
 
+@Composable
+private fun SpeedLimitZoneRow(
+    zone: SpeedLimitZone,
+    allowOsmSubmission: Boolean,
+    onRetryOsm: () -> Unit,
+    onOpenOnOsm: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val colors = slowSoleColors
+    val now = System.currentTimeMillis()
+    val remainingMs = zone.remainingLifetimeMs(now)
+    val remainingText = remainingMs?.let {
+        val hours = it / (60 * 60 * 1000)
+        val mins = (it % (60 * 60 * 1000)) / (60 * 1000)
+        "Läuft automatisch ab in ${hours} Std. ${mins} Min."
+    }
+    val lengthLabel = if (zone.lengthMeters >= 1000.0) {
+        String.format(java.util.Locale.GERMAN, "%.1f km", zone.lengthMeters / 1000.0)
+    } else {
+        "${zone.lengthMeters.toInt()} m"
+    }
+    val canRetryOsm = allowOsmSubmission && !zone.isTemporary &&
+        (zone.osmSyncStatus == OsmSyncStatus.FAILED || zone.osmSyncStatus == OsmSyncStatus.PENDING)
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .rgbField(ThemeField.SURFACE, RgbPart.BACKGROUND),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.surface)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SpeedLimitSignBadge(
+                    limitKmh = zone.speedLimitKmh,
+                    sizeDp = 50,
+                    signExtension = zone.toSignExtension()
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = zone.label ?: zone.kind.displayNameDe,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface,
+                        modifier = Modifier.rgbField(ThemeField.SURFACE, RgbPart.TEXT)
+                    )
+                    Text(
+                        text = "${zone.kind.displayNameDe} · Strecke $lengthLabel",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurface.copy(alpha = 0.72f)
+                    )
+                    if (remainingText != null) {
+                        Text(
+                            text = remainingText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.warningText
+                        )
+                    }
+                    if (!zone.isTemporary &&
+                        (zone.osmSyncStatus != OsmSyncStatus.NOT_APPLICABLE || !zone.osmSyncMessage.isNullOrBlank())
+                    ) {
+                        Text(
+                            text = zone.osmSyncMessage ?: zone.osmSyncStatus.displayNameDe,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (zone.osmSyncStatus == OsmSyncStatus.SYNCED) colors.okText else colors.infoText
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (canRetryOsm) {
+                    TextButton(
+                        onClick = onRetryOsm,
+                        modifier = Modifier.rgbField(ThemeField.INFO, RgbPart.BACKGROUND),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        colors = ButtonDefaults.textButtonColors(contentColor = colors.infoText)
+                    ) {
+                        Icon(
+                            Icons.Default.CloudUpload,
+                            contentDescription = null,
+                            tint = colors.infoIcon,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Erneut senden", maxLines = 1, color = colors.infoText)
+                    }
+                }
+                IconButton(onClick = onOpenOnOsm) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = "Auf OpenStreetMap öffnen",
+                        tint = colors.infoIcon
+                    )
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        Icons.Default.Delete,
+                        contentDescription = "Löschen",
+                        tint = colors.alertIcon
+                    )
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AddRadarDialog(
+private fun AddRadarOrZoneDialog(
     allowOsmSubmission: Boolean,
     onDismiss: () -> Unit,
-    onConfirm: (RadarType, Int?, String) -> Unit
+    onConfirmRadar: (RadarType, Int?, String) -> Unit,
+    onConfirmSpeedZone: (SpeedLimitZoneKind, Int, Double, Double, String) -> Unit
 ) {
+    var mode by remember { mutableStateOf(0) } // 0 = Blitzer, 1 = Baustelle / Schild-Korrektur
     var selectedType by remember { mutableStateOf(RadarType.MOBILE) }
-    var speedText by remember { mutableStateOf("50") }
+    var selectedZoneKind by remember { mutableStateOf(SpeedLimitZoneKind.TEMPORARY_CONSTRUCTION) }
+    var speedText by remember { mutableStateOf("80") }
+    var lengthMetersText by remember { mutableStateOf("2000") }
+    var behindMetersText by remember { mutableStateOf("0") }
     var labelText by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Blitzer melden") },
+        title = { Text(if (mode == 0) "Blitzer melden" else "Tempolimit / Schild melden") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = if (allowOsmSubmission) {
-                        "Mobil verschwindet nach 24 Std. automatisch. Fest wird sofort lokal aktiv gespeichert und an OpenStreetMap gemeldet."
-                    } else {
-                        "Mobil verschwindet nach 24 Std. automatisch. Fest wird sofort lokal aktiv gespeichert."
-                    },
-                    style = MaterialTheme.typography.bodySmall
-                )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     FilterChip(
-                        selected = selectedType == RadarType.MOBILE,
-                        onClick = { selectedType = RadarType.MOBILE },
-                        label = { Text("Mobil (24h)") }
+                        selected = mode == 0,
+                        onClick = { mode = 0 },
+                        label = { Text("Blitzer") }
                     )
                     FilterChip(
-                        selected = selectedType == RadarType.FIXED,
-                        onClick = { selectedType = RadarType.FIXED },
-                        label = { Text("Fest") }
-                    )
-                    FilterChip(
-                        selected = selectedType == RadarType.RED_LIGHT,
-                        onClick = { selectedType = RadarType.RED_LIGHT },
-                        label = { Text("Ampel") }
+                        selected = mode == 1,
+                        onClick = { mode = 1 },
+                        label = { Text("Baustelle / Schild") }
                     )
                 }
-                OutlinedTextField(
-                    value = speedText,
-                    onValueChange = { speedText = it.filter { ch -> ch.isDigit() }.take(3) },
-                    label = { Text("Tempolimit (km/h)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = labelText,
-                    onValueChange = { labelText = it },
-                    label = { Text("Hinweis (optional)") },
-                    placeholder = { Text("z. B. Anhänger rechts") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+
+                if (mode == 0) {
+                    Text(
+                        text = if (allowOsmSubmission) {
+                            "Mobil verschwindet nach 24 Std. automatisch. Fest wird sofort lokal aktiv gespeichert und an OpenStreetMap gemeldet."
+                        } else {
+                            "Mobil verschwindet nach 24 Std. automatisch. Fest wird sofort lokal aktiv gespeichert."
+                        },
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedType == RadarType.MOBILE,
+                            onClick = { selectedType = RadarType.MOBILE },
+                            label = { Text("Mobil (24h)") }
+                        )
+                        FilterChip(
+                            selected = selectedType == RadarType.FIXED,
+                            onClick = { selectedType = RadarType.FIXED },
+                            label = { Text("Fest") }
+                        )
+                        FilterChip(
+                            selected = selectedType == RadarType.RED_LIGHT,
+                            onClick = { selectedType = RadarType.RED_LIGHT },
+                            label = { Text("Ampel") }
+                        )
+                    }
+                    OutlinedTextField(
+                        value = speedText,
+                        onValueChange = { speedText = it.filter { ch -> ch.isDigit() }.take(3) },
+                        label = { Text("Tempolimit (km/h)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = labelText,
+                        onValueChange = { labelText = it },
+                        label = { Text("Hinweis (optional)") },
+                        placeholder = { Text("z. B. Anhänger rechts") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    Text(
+                        text = "Baustelle gilt 24 Std. und zeigt das BAUSTELLE-Zusatzschild. Schild-Korrektur bleibt dauerhaft (ideal wenn ein Schild früher beginnt als in OSM).",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedZoneKind == SpeedLimitZoneKind.TEMPORARY_CONSTRUCTION,
+                            onClick = {
+                                selectedZoneKind = SpeedLimitZoneKind.TEMPORARY_CONSTRUCTION
+                                lengthMetersText = "2000"
+                            },
+                            label = { Text("Baustelle (24h)") }
+                        )
+                        FilterChip(
+                            selected = selectedZoneKind == SpeedLimitZoneKind.FIXED_CORRECTION,
+                            onClick = {
+                                selectedZoneKind = SpeedLimitZoneKind.FIXED_CORRECTION
+                                lengthMetersText = "800"
+                            },
+                            label = { Text("Schild-Korrektur (fest)") }
+                        )
+                    }
+                    OutlinedTextField(
+                        value = speedText,
+                        onValueChange = { speedText = it.filter { ch -> ch.isDigit() }.take(3) },
+                        label = { Text("Tempolimit (km/h)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = lengthMetersText,
+                            onValueChange = { lengthMetersText = it.filter { ch -> ch.isDigit() }.take(5) },
+                            label = { Text("Länge (m)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = behindMetersText,
+                            onValueChange = { behindMetersText = it.filter { ch -> ch.isDigit() }.take(4) },
+                            label = { Text("Früher (m)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
             Button(onClick = {
-                onConfirm(selectedType, speedText.toIntOrNull(), labelText)
+                if (mode == 0) {
+                    onConfirmRadar(selectedType, speedText.toIntOrNull(), labelText)
+                } else {
+                    val limit = (speedText.toIntOrNull() ?: 80).coerceIn(10, 200)
+                    val len = (lengthMetersText.toDoubleOrNull() ?: 1000.0).coerceIn(50.0, 50_000.0)
+                    val behind = (behindMetersText.toDoubleOrNull() ?: 0.0).coerceIn(0.0, 5_000.0)
+                    onConfirmSpeedZone(selectedZoneKind, limit, len, behind, labelText)
+                }
             }) {
                 Text("Speichern")
             }

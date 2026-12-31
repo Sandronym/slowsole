@@ -1,9 +1,12 @@
 package com.slowsole.app.domain.warning
 
 import com.slowsole.app.domain.geo.GeoMath
+import com.slowsole.app.domain.model.ActiveSpeedLimitMatch
 import com.slowsole.app.domain.model.GeoPoint
 import com.slowsole.app.domain.model.RadarCamera
 import com.slowsole.app.domain.model.RadarMatch
+import com.slowsole.app.domain.model.SpeedLimitSignExtension
+import com.slowsole.app.domain.model.SpeedLimitZoneKind
 import com.slowsole.app.domain.model.WarningConfig
 import com.slowsole.app.domain.model.WarningEvaluation
 import com.slowsole.app.domain.model.WarningLevel
@@ -33,10 +36,17 @@ class SpeedWarningEngine {
         roadSpeedLimitKmh: Int?,
         radars: List<RadarCamera>,
         config: WarningConfig,
-        nowMs: Long = location.timestampMs
+        nowMs: Long = location.timestampMs,
+        activeSpeedZone: ActiveSpeedLimitMatch? = null
     ): WarningEvaluation {
+        val effectiveRoadLimitKmh = activeSpeedZone?.zone?.speedLimitKmh ?: roadSpeedLimitKmh
+        val signExtension = activeSpeedZone?.zone?.toSignExtension() ?: SpeedLimitSignExtension.NONE
         val nearestAheadRadar = findNearestAheadRadar(location, radars, config, nowMs)
-        val effectiveLimit = nearestAheadRadar?.camera?.speedLimitKmh ?: roadSpeedLimitKmh
+        // Temporary construction speed limits take priority over an outdated radar speed limit
+        val effectiveLimit = when {
+            activeSpeedZone != null && activeSpeedZone.zone.isTemporary -> activeSpeedZone.zone.speedLimitKmh
+            else -> nearestAheadRadar?.camera?.speedLimitKmh ?: effectiveRoadLimitKmh
+        }
         val overspeedPercent = computeOverspeedPercent(location.speedKmh, effectiveLimit)
 
         // Check Stage 2: Radar within warning distance AND strictly > radarThresholdPercent
@@ -55,11 +65,11 @@ class SpeedWarningEngine {
         }
 
         // Check Stage 1: General overspeed strictly > generalThresholdPercent
-        val generalOverspeedPercent = computeOverspeedPercent(location.speedKmh, roadSpeedLimitKmh)
+        val generalOverspeedPercent = computeOverspeedPercent(location.speedKmh, effectiveRoadLimitKmh)
         val generalEnterThreshold = config.generalThresholdPercent
         val generalExitThreshold = (config.generalThresholdPercent - config.hysteresisPercent).coerceAtLeast(0.0)
 
-        val isGeneralOverspeed = if (!isRadarAlert && roadSpeedLimitKmh != null && roadSpeedLimitKmh > 0) {
+        val isGeneralOverspeed = if (!isRadarAlert && effectiveRoadLimitKmh != null && effectiveRoadLimitKmh > 0) {
             if (lastLevel == WarningLevel.GENERAL_OVERSPEED) {
                 generalOverspeedPercent > generalExitThreshold
             } else {
@@ -75,7 +85,7 @@ class SpeedWarningEngine {
             else -> WarningLevel.NONE
         }
 
-        val reportedLimit = if (newLevel == WarningLevel.RADAR_ALERT) effectiveLimit else (roadSpeedLimitKmh ?: effectiveLimit)
+        val reportedLimit = if (newLevel == WarningLevel.RADAR_ALERT) effectiveLimit else (effectiveRoadLimitKmh ?: effectiveLimit)
         val reportedOverspeed = if (newLevel == WarningLevel.RADAR_ALERT) overspeedPercent else generalOverspeedPercent
 
         val shouldTrigger = computeShouldTrigger(
@@ -99,13 +109,22 @@ class SpeedWarningEngine {
                 "Radar in $dist m (${String.format("%.1f", reportedOverspeed)}% über Limit ${reportedLimit ?: "?"})"
             }
             WarningLevel.GENERAL_OVERSPEED -> {
-                "Tempolimit überschritten (+${String.format("%.1f", reportedOverspeed)}% über ${reportedLimit ?: "?"} km/h)"
+                val prefix = when (activeSpeedZone?.zone?.kind) {
+                    SpeedLimitZoneKind.TEMPORARY_CONSTRUCTION -> "Baustelle überschritten"
+                    SpeedLimitZoneKind.FIXED_CORRECTION -> "Korrigiertes Limit überschritten"
+                    null -> "Tempolimit überschritten"
+                }
+                "$prefix (+${String.format("%.1f", reportedOverspeed)}% über ${reportedLimit ?: "?"} km/h)"
             }
             WarningLevel.NONE -> {
-                if (inRadarZone) {
-                    "Radar in ${nearestAheadRadar.distanceMeters.toInt()} m – Tempo im Rahmen"
-                } else {
-                    "Alles im grünen Bereich"
+                when {
+                    inRadarZone ->
+                        "Radar in ${nearestAheadRadar.distanceMeters.toInt()} m – Tempo im Rahmen"
+                    activeSpeedZone?.zone?.kind == SpeedLimitZoneKind.TEMPORARY_CONSTRUCTION ->
+                        "Baustelle (${activeSpeedZone.zone.speedLimitKmh} km/h) – Tempo im Rahmen"
+                    activeSpeedZone?.zone?.kind == SpeedLimitZoneKind.FIXED_CORRECTION ->
+                        "Schild-Korrektur (${activeSpeedZone.zone.speedLimitKmh} km/h) – Tempo im Rahmen"
+                    else -> "Alles im grünen Bereich"
                 }
             }
         }
@@ -117,7 +136,9 @@ class SpeedWarningEngine {
             overspeedPercent = reportedOverspeed,
             nearestRadar = nearestAheadRadar,
             shouldTriggerAlert = shouldTrigger,
-            reason = reason
+            reason = reason,
+            signExtension = signExtension,
+            activeSpeedZone = activeSpeedZone
         )
     }
 

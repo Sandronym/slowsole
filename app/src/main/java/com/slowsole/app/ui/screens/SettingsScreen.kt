@@ -1,6 +1,9 @@
 package com.slowsole.app.ui.screens
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,7 +31,9 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Info
@@ -83,6 +88,8 @@ import com.slowsole.app.data.settings.ThemeMode
 import com.slowsole.app.data.settings.UserSettings
 import com.slowsole.app.domain.model.CarBluetoothDevice
 import com.slowsole.app.domain.model.RadarType
+import com.slowsole.app.tools.CalendarBridgeStatus
+import com.slowsole.app.tools.CalendarCommandParser
 import com.slowsole.app.ui.theme.RegisterRgbScroll
 import com.slowsole.app.ui.theme.RgbPart
 import com.slowsole.app.ui.theme.ThemeField
@@ -94,7 +101,7 @@ import com.slowsole.app.ui.util.S24PermissionChecklist
 import kotlin.math.roundToInt
 
 private enum class SettingsDialog {
-    DESIGN, AUTO, CARS, WARNINGS, AUDIO, PERMISSIONS, BATTERY, OSM
+    DESIGN, AUTO, CARS, WARNINGS, AUDIO, CALENDAR_BRIDGE, PERMISSIONS, BATTERY, OSM
 }
 
 private data class InfoContent(val title: String, val text: String)
@@ -105,6 +112,7 @@ fun SettingsScreen(
     settings: UserSettings,
     permissions: S24PermissionChecklist,
     pairedDevices: List<CarBluetoothDevice>,
+    calendarBridgeStatus: CalendarBridgeStatus,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetAutoStartOnBluetooth: (Boolean) -> Unit,
     onToggleCarDevice: (CarBluetoothDevice) -> Unit,
@@ -121,6 +129,11 @@ fun SettingsScreen(
     onPreviewSound: (String) -> Unit,
     onSetAudioOutput: (AudioOutputMode) -> Unit,
     onTestAudioRouting: () -> Unit,
+    onSetCalendarBridgeEnabled: (Boolean) -> Unit,
+    onSetCalendarBridgeAutoDelete: (Boolean) -> Unit,
+    onSetDefaultConstructionLength: (Double) -> Unit,
+    onScanCalendarNow: () -> Unit,
+    onShowNotice: (String) -> Unit,
     onSetAutoFetchOsm: (Boolean) -> Unit,
     onSetAllowOsmSubmissions: (Boolean) -> Unit,
     onSetOsmSignature: (String) -> Unit,
@@ -151,6 +164,7 @@ fun SettingsScreen(
             settings = settings,
             permissions = permissions,
             pairedDevices = pairedDevices,
+            calendarBridgeStatus = calendarBridgeStatus,
             onSetThemeMode = onSetThemeMode,
             onSetAutoStartOnBluetooth = onSetAutoStartOnBluetooth,
             onToggleCarDevice = onToggleCarDevice,
@@ -167,6 +181,11 @@ fun SettingsScreen(
             onPreviewSound = onPreviewSound,
             onSetAudioOutput = onSetAudioOutput,
             onTestAudioRouting = onTestAudioRouting,
+            onSetCalendarBridgeEnabled = onSetCalendarBridgeEnabled,
+            onSetCalendarBridgeAutoDelete = onSetCalendarBridgeAutoDelete,
+            onSetDefaultConstructionLength = onSetDefaultConstructionLength,
+            onScanCalendarNow = onScanCalendarNow,
+            onShowNotice = onShowNotice,
             onSetAutoFetchOsm = onSetAutoFetchOsm,
             onSetAllowOsmSubmissions = onSetAllowOsmSubmissions,
             onSetOsmSignature = onSetOsmSignature,
@@ -184,6 +203,7 @@ private fun SettingsScreenContent(
     settings: UserSettings,
     permissions: S24PermissionChecklist,
     pairedDevices: List<CarBluetoothDevice>,
+    calendarBridgeStatus: CalendarBridgeStatus,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetAutoStartOnBluetooth: (Boolean) -> Unit,
     onToggleCarDevice: (CarBluetoothDevice) -> Unit,
@@ -200,6 +220,11 @@ private fun SettingsScreenContent(
     onPreviewSound: (String) -> Unit,
     onSetAudioOutput: (AudioOutputMode) -> Unit,
     onTestAudioRouting: () -> Unit,
+    onSetCalendarBridgeEnabled: (Boolean) -> Unit,
+    onSetCalendarBridgeAutoDelete: (Boolean) -> Unit,
+    onSetDefaultConstructionLength: (Double) -> Unit,
+    onScanCalendarNow: () -> Unit,
+    onShowNotice: (String) -> Unit,
     onSetAutoFetchOsm: (Boolean) -> Unit,
     onSetAllowOsmSubmissions: (Boolean) -> Unit,
     onSetOsmSignature: (String) -> Unit,
@@ -307,6 +332,23 @@ private fun SettingsScreenContent(
                         append("• ${option.titleDe} (${option.urgency.shortLabelDe()}): ${option.descriptionDe}\n")
                     }
                 }
+            ),
+            onInfo = { infoDialog = it }
+        )
+        SettingsTile(
+            modifier = Modifier.fillMaxWidth(),
+            icon = Icons.Default.CalendarMonth,
+            title = "OK Google & Kalender",
+            subtitle = when {
+                !settings.calendarBridgeEnabled -> "Ausgeschaltet"
+                !permissions.calendarReadWrite -> "Kalender-Freigabe fehlt"
+                else -> "Aktiv · Auto-Löschen ${if (settings.calendarBridgeAutoDelete) "an" else "aus"} · ${calendarBridgeStatus.processedCount} verarbeitet"
+            },
+            onClick = { activeDialog = SettingsDialog.CALENDAR_BRIDGE },
+            info = InfoContent(
+                "OK Google über Kalender-Zwischenbote",
+                "Gemini legt bei „OK Google, Blitzer …“ oder „Baustelle 80 für 2 km“ einen 5-Min.-Termin mit Titel [SlowSole] … im Samsung- oder Google-Kalender an (funktioniert ohne Play-Entwicklerkonto und im Sperrbildschirm).\n\n" +
+                    "SlowSole liest während der Fahrt/Demo ausschließlich [SlowSole]-Einträge, aktiviert Blitzer/Baustelle/Schild-Korrektur sofort, löscht den Hilfstermin direkt wieder und bestätigt per Sprache."
             ),
             onInfo = { infoDialog = it }
         )
@@ -715,6 +757,118 @@ private fun SettingsScreenContent(
             }
         }
 
+        SettingsDialog.CALENDAR_BRIDGE -> SettingsDialogFrame(
+            title = "OK Google & Kalender",
+            info = InfoContent(
+                "OK Google über Kalender-Zwischenbote",
+                "So klappt es am Samsung Galaxy S24 komplett freihändig im Sperrbildschirm:\n\n" +
+                    "1. Unten „Gemini-Anweisung kopieren“ tippen und in Gemini → Einstellungen → Anweisungen für Gemini (Gemerkte Infos) speichern.\n" +
+                    "2. In Gemini → Gemini auf dem Sperrbildschirm → „Ohne Entsperren verwenden“ aktivieren.\n" +
+                    "3. Optional: In S24 Einstellungen → Sperrbildschirm → Extend Unlock → Vertrauenswürdige Geräte dein Autoradio-Bluetooth hinzufügen.\n" +
+                    "4. Hier Kalender-Zugriff erlauben – SlowSole liest nur [SlowSole]-Termine und löscht sie sofort nach dem Ausführen wieder."
+            ),
+            onDismiss = { activeDialog = null },
+            onInfo = { infoDialog = it }
+        ) {
+            CompactSwitchRow(
+                title = "Kalender-Zwischenbote aktiv",
+                checked = settings.calendarBridgeEnabled,
+                onCheckedChange = onSetCalendarBridgeEnabled
+            )
+            CompactSwitchRow(
+                title = "[SlowSole]-Termine sofort automatisch löschen",
+                checked = settings.calendarBridgeAutoDelete,
+                enabled = settings.calendarBridgeEnabled,
+                onCheckedChange = onSetCalendarBridgeAutoDelete
+            )
+            PermissionStepRow(
+                title = "Kalender lesen & aufräumen",
+                description = "Nur für [SlowSole]-Befehle von Gemini; alle privaten Termine bleiben unberührt.",
+                granted = permissions.calendarReadWrite,
+                actionLabel = "Erlauben",
+                onAction = {
+                    runtimePermissionLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.READ_CALENDAR,
+                            Manifest.permission.WRITE_CALENDAR
+                        )
+                    )
+                },
+                onInfo = { infoDialog = it }
+            )
+            HorizontalDivider(color = colors.surfaceBorder.copy(alpha = 0.4f))
+            CompactSliderSetting(
+                title = "Standard-Baustellenlänge",
+                valueText = String.format(
+                    java.util.Locale.GERMAN,
+                    "%.1f km",
+                    settings.defaultConstructionLengthMeters / 1000.0
+                ),
+                value = (settings.defaultConstructionLengthMeters / 1000.0).toFloat(),
+                range = 0.5f..5.0f,
+                onChange = { km ->
+                    val roundedHalfKm = (km * 2f).roundToInt() * 500.0
+                    onSetDefaultConstructionLength(roundedHalfKm)
+                }
+            )
+            HorizontalDivider(color = colors.surfaceBorder.copy(alpha = 0.4f))
+            Text(
+                text = "Status: ${calendarBridgeStatus.activeModeLabel}",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "Verarbeitet: ${calendarBridgeStatus.processedCount} · Auto-gelöscht: ${calendarBridgeStatus.deletedCount}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            calendarBridgeStatus.lastCommandText?.let { lastCmd ->
+                Text(
+                    text = "Letzter Befehl: $lastCmd",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onNeutral
+                )
+            }
+            calendarBridgeStatus.lastResultMessage?.let { lastRes ->
+                Text(
+                    text = "Ergebnis: $lastRes",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Button(
+                onClick = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(
+                        ClipData.newPlainText(
+                            "SlowSole Gemini Anweisung",
+                            CalendarCommandParser.GEMINI_INSTRUCTIONS_PROMPT_DE
+                        )
+                    )
+                    onShowNotice("Gemini-Anweisung in Zwischenablage kopiert")
+                },
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+            ) {
+                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Gemini-Anweisung kopieren", maxLines = 1)
+            }
+            OutlinedButton(
+                onClick = onScanCalendarNow,
+                enabled = permissions.calendarReadWrite && settings.calendarBridgeEnabled,
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Text("Kalender jetzt auf [SlowSole] prüfen", maxLines = 1)
+            }
+            Text(
+                text = "Beispiele: „OK Google, mobiler Blitzer vor 100 m für 100“ · „Baustelle 80 für 2 km“ · „Schild 70 beginnt 200 m früher“ · „Baustelle Ende“",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
         SettingsDialog.PERMISSIONS -> SettingsDialogFrame(
             title = "Berechtigungen",
             info = InfoContent(
@@ -801,6 +955,21 @@ private fun SettingsScreenContent(
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         singlePermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }
+                },
+                onInfo = { infoDialog = it }
+            )
+            PermissionStepRow(
+                title = "Kalender (OK Google-Brücke)",
+                description = "Optional: Liest [SlowSole]-Befehle von Gemini aus dem Kalender und löscht sie sofort wieder.",
+                granted = permissions.calendarReadWrite,
+                actionLabel = "Erlauben",
+                onAction = {
+                    runtimePermissionLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.READ_CALENDAR,
+                            Manifest.permission.WRITE_CALENDAR
+                        )
+                    )
                 },
                 onInfo = { infoDialog = it }
             )

@@ -51,6 +51,9 @@ data class UserSettings(
     val stage2SoundId: String = "radar_dual_alarm",
     val audioOutputMode: AudioOutputMode = AudioOutputMode.BLUETOOTH_MEDIA,
     val voiceStandbyEnabled: Boolean = true,
+    val calendarBridgeEnabled: Boolean = true,
+    val calendarBridgeAutoDelete: Boolean = true,
+    val defaultConstructionLengthMeters: Double = 2_000.0,
     val defaultReportedRadarType: RadarType = RadarType.MOBILE,
     val autoFetchOsmEnabled: Boolean = true,
     /** Test-phase safety switch: uploads to OpenStreetMap are opt-in and off by default. */
@@ -92,6 +95,9 @@ class SettingsRepository(private val context: Context) {
             audioOutputMode = prefs[KEY_AUDIO_OUTPUT]?.let { runCatching { AudioOutputMode.valueOf(it) }.getOrNull() }
                 ?: AudioOutputMode.BLUETOOTH_MEDIA,
             voiceStandbyEnabled = prefs[KEY_VOICE_STANDBY] ?: true,
+            calendarBridgeEnabled = prefs[KEY_CALENDAR_BRIDGE] ?: true,
+            calendarBridgeAutoDelete = prefs[KEY_CALENDAR_AUTO_DELETE] ?: true,
+            defaultConstructionLengthMeters = prefs[KEY_CONSTRUCTION_LENGTH_M] ?: 2_000.0,
             defaultReportedRadarType = prefs[KEY_DEFAULT_RADAR_TYPE]?.let { runCatching { RadarType.valueOf(it) }.getOrNull() }
                 ?: RadarType.MOBILE,
             autoFetchOsmEnabled = prefs[KEY_AUTO_FETCH_OSM] ?: true,
@@ -163,6 +169,10 @@ class SettingsRepository(private val context: Context) {
     suspend fun setStage2SoundId(id: String) = update { it[KEY_STAGE2_SOUND_ID] = id }
     suspend fun setAudioOutputMode(mode: AudioOutputMode) = update { it[KEY_AUDIO_OUTPUT] = mode.name }
     suspend fun setVoiceStandbyEnabled(enabled: Boolean) = update { it[KEY_VOICE_STANDBY] = enabled }
+    suspend fun setCalendarBridgeEnabled(enabled: Boolean) = update { it[KEY_CALENDAR_BRIDGE] = enabled }
+    suspend fun setCalendarBridgeAutoDelete(enabled: Boolean) = update { it[KEY_CALENDAR_AUTO_DELETE] = enabled }
+    suspend fun setDefaultConstructionLengthMeters(meters: Double) =
+        update { it[KEY_CONSTRUCTION_LENGTH_M] = meters.coerceIn(200.0, 20_000.0) }
     suspend fun setDefaultReportedRadarType(type: RadarType) = update { it[KEY_DEFAULT_RADAR_TYPE] = type.name }
     suspend fun setAutoFetchOsmEnabled(enabled: Boolean) = update { it[KEY_AUTO_FETCH_OSM] = enabled }
     suspend fun setAllowOsmSubmissions(enabled: Boolean) = update { it[KEY_ALLOW_OSM_SUBMISSIONS] = enabled }
@@ -194,6 +204,9 @@ class SettingsRepository(private val context: Context) {
         private val KEY_STAGE2_SOUND_ID = stringPreferencesKey("stage2_sound_id")
         private val KEY_AUDIO_OUTPUT = stringPreferencesKey("audio_output")
         private val KEY_VOICE_STANDBY = booleanPreferencesKey("voice_standby")
+        private val KEY_CALENDAR_BRIDGE = booleanPreferencesKey("calendar_bridge_enabled")
+        private val KEY_CALENDAR_AUTO_DELETE = booleanPreferencesKey("calendar_bridge_auto_delete")
+        private val KEY_CONSTRUCTION_LENGTH_M = doublePreferencesKey("default_construction_length_m")
         private val KEY_DEFAULT_RADAR_TYPE = stringPreferencesKey("default_radar_type")
         private val KEY_AUTO_FETCH_OSM = booleanPreferencesKey("auto_fetch_osm")
         private val KEY_ALLOW_OSM_SUBMISSIONS = booleanPreferencesKey("allow_osm_submissions")

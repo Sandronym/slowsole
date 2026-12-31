@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.slowsole.app.domain.model.RadarCamera
 import com.slowsole.app.domain.model.RadarType
+import com.slowsole.app.domain.model.SpeedLimitZone
 import com.slowsole.app.domain.model.WarningLevel
 import com.slowsole.app.simulation.DemoSimulationState
 import com.slowsole.app.simulation.DemoTrackPoint
@@ -159,7 +160,8 @@ fun DemoScreen(
                     SpeedLimitSignBadge(
                         limitKmh = demoState.currentSpeedLimitKmh,
                         sizeDp = 64,
-                        warningLevel = demoState.warningLevel
+                        warningLevel = demoState.warningLevel,
+                        signExtension = demoState.signExtension
                     )
                 }
 
@@ -168,6 +170,7 @@ fun DemoScreen(
                 TestTrackCanvas(
                     trackSamples = trackSamples,
                     radars = demoState.trackRadars,
+                    speedZones = demoState.customSpeedZones,
                     currentLat = demoState.currentLocation.latitude,
                     currentLon = demoState.currentLocation.longitude,
                     warningLevel = demoState.warningLevel,
@@ -432,14 +435,14 @@ fun DemoScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Teststrecke · Blitzer melden & löschen",
+                    text = "Teststrecke · Blitzer, Baustellen & Schilder",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     color = colors.onSurface,
                     modifier = Modifier.rgbField(ThemeField.SURFACE, RgbPart.TEXT)
                 )
                 Text(
-                    text = "Befehle testen (wie über Gemini AppFunctions) – danach „-300 m“ tippen und erneut vorbeifahren. (${demoState.userAddedRadarCount} hinzugefügt)",
+                    text = "Befehle testen (wie über OK Google Kalender-Brücke) – danach „-300 m“ tippen und erneut vorbeifahren. (${demoState.userAddedRadarCount} Blitzer · ${demoState.customSpeedZones.size} Tempolimits)",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurface.copy(alpha = 0.72f)
                 )
@@ -450,7 +453,7 @@ fun DemoScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .rgbField(ThemeField.SURFACE, RgbPart.TEXT),
-                    label = { Text("Blitzer-Befehl (Test)") },
+                    label = { Text("Befehl (Blitzer / Baustelle / Schild)") },
                     maxLines = 3,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = colors.primary,
@@ -489,11 +492,27 @@ fun DemoScreen(
                     )
                     AssistChip(
                         onClick = {
-                            commandText = "Ampelblitzer hier für 50"
+                            commandText = "Baustelle 60 für 1 km"
                         },
                         modifier = Modifier.rgbField(ThemeField.SECONDARY, RgbPart.BACKGROUND),
                         colors = commandChipColors,
-                        label = { Text("Ampel hier (50)") }
+                        label = { Text("Baustelle 60 (1 km)") }
+                    )
+                    AssistChip(
+                        onClick = {
+                            commandText = "Schild 50 beginnt 200 m früher"
+                        },
+                        modifier = Modifier.rgbField(ThemeField.SECONDARY, RgbPart.BACKGROUND),
+                        colors = commandChipColors,
+                        label = { Text("Schild 50 früher") }
+                    )
+                    AssistChip(
+                        onClick = {
+                            onSubmitTextCommand("Baustelle Ende")
+                        },
+                        modifier = Modifier.rgbField(ThemeField.SECONDARY, RgbPart.BACKGROUND),
+                        colors = commandChipColors,
+                        label = { Text("Baustelle Ende") }
                     )
                     AssistChip(
                         onClick = {
@@ -501,7 +520,7 @@ fun DemoScreen(
                         },
                         modifier = Modifier.rgbField(ThemeField.SECONDARY, RgbPart.BACKGROUND),
                         colors = commandChipColors,
-                        label = { Text("Letzten löschen") }
+                        label = { Text("Blitzer löschen") }
                     )
                 }
 
@@ -571,6 +590,7 @@ fun DemoScreen(
 private fun TestTrackCanvas(
     trackSamples: List<DemoTrackPoint>,
     radars: List<RadarCamera>,
+    speedZones: List<SpeedLimitZone> = emptyList(),
     currentLat: Double,
     currentLon: Double,
     warningLevel: WarningLevel,
@@ -610,6 +630,21 @@ private fun TestTrackCanvas(
             color = trackStrokeColor.copy(alpha = 0.55f),
             style = Stroke(width = 10f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
+
+        // Draw user-reported temporary construction zones / fixed sign corrections
+        for (zone in speedZones) {
+            val startPos = toOffset(zone.startLat, zone.startLon)
+            val endPos = toOffset(zone.endLat, zone.endLon)
+            val zoneColor = if (zone.isTemporary) Color(0xFFFACC15) else Color(0xFF3B82F6)
+            drawLine(
+                color = zoneColor.copy(alpha = 0.85f),
+                start = startPos,
+                end = endPos,
+                strokeWidth = 10f,
+                cap = StrokeCap.Round
+            )
+            drawCircle(color = zoneColor, radius = 7f, center = startPos)
+        }
 
         // Draw radars on the loop
         for (cam in radars) {

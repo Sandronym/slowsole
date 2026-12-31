@@ -122,6 +122,60 @@ data class RadarMatch(
     val isAhead: Boolean
 )
 
+enum class SpeedLimitZoneKind(val displayNameDe: String, val badgeLabelDe: String) {
+    TEMPORARY_CONSTRUCTION("Baustelle / Temporär (24h)", "BAUSTELLE"),
+    FIXED_CORRECTION("Schild-Korrektur (fest)", "KORREKTUR")
+}
+
+enum class SpeedLimitSignExtension(val shortBadgeDe: String) {
+    NONE(""),
+    CONSTRUCTION("BAUSTELLE"),
+    CORRECTION("KORREKTUR")
+}
+
+data class SpeedLimitZone(
+    val id: String,
+    val startLat: Double,
+    val startLon: Double,
+    val endLat: Double,
+    val endLon: Double,
+    val headingDegrees: Float?,
+    val lengthMeters: Double,
+    val speedLimitKmh: Int,
+    val kind: SpeedLimitZoneKind,
+    val source: RadarSource,
+    val label: String? = null,
+    val createdAtMs: Long,
+    val expiresAtMs: Long? = null,
+    val osmSyncStatus: OsmSyncStatus = OsmSyncStatus.NOT_APPLICABLE,
+    val osmNoteId: Long? = null,
+    val osmSyncMessage: String? = null
+) {
+    val isTemporary: Boolean get() = kind == SpeedLimitZoneKind.TEMPORARY_CONSTRUCTION
+
+    fun isExpired(nowMs: Long): Boolean = expiresAtMs != null && nowMs >= expiresAtMs
+
+    fun remainingLifetimeMs(nowMs: Long): Long? =
+        expiresAtMs?.let { (it - nowMs).coerceAtLeast(0L) }
+
+    fun toSignExtension(): SpeedLimitSignExtension = when (kind) {
+        SpeedLimitZoneKind.TEMPORARY_CONSTRUCTION -> SpeedLimitSignExtension.CONSTRUCTION
+        SpeedLimitZoneKind.FIXED_CORRECTION -> SpeedLimitSignExtension.CORRECTION
+    }
+
+    companion object {
+        const val TEMPORARY_TTL_MS: Long = 24L * 60L * 60L * 1000L
+        const val DEFAULT_CONSTRUCTION_LENGTH_METERS: Double = 2_000.0
+        const val DEFAULT_CORRECTION_LENGTH_METERS: Double = 800.0
+    }
+}
+
+data class ActiveSpeedLimitMatch(
+    val zone: SpeedLimitZone,
+    val distanceToCorridorMeters: Double,
+    val remainingMeters: Double
+)
+
 data class WarningEvaluation(
     val level: WarningLevel,
     val currentSpeedKmh: Float,
@@ -129,5 +183,7 @@ data class WarningEvaluation(
     val overspeedPercent: Double,
     val nearestRadar: RadarMatch?,
     val shouldTriggerAlert: Boolean,
-    val reason: String
+    val reason: String,
+    val signExtension: SpeedLimitSignExtension = SpeedLimitSignExtension.NONE,
+    val activeSpeedZone: ActiveSpeedLimitMatch? = null
 )
