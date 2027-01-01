@@ -19,11 +19,13 @@ import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -50,6 +52,7 @@ import com.slowsole.app.ui.screens.RgbFieldEditorDialog
 import com.slowsole.app.ui.screens.RgbFieldPickerSheet
 import com.slowsole.app.ui.screens.RgbStudioTopBar
 import com.slowsole.app.ui.screens.SettingsScreen
+import com.slowsole.app.ui.screens.HausmeisterScreen
 import com.slowsole.app.ui.theme.LocalRgbPageKey
 import com.slowsole.app.ui.theme.LocalRgbRegistry
 import com.slowsole.app.ui.theme.RgbFieldRegistry
@@ -136,6 +139,7 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
     val cameras by viewModel.cameras.collectAsStateWithLifecycle()
     val speedZones by viewModel.speedZones.collectAsStateWithLifecycle()
     val calendarBridgeStatus by viewModel.calendarBridgeStatus.collectAsStateWithLifecycle()
+    val hausmeisterEntries by viewModel.hausmeisterEntries.collectAsStateWithLifecycle()
     val cachedTiles by viewModel.cachedTiles.collectAsStateWithLifecycle()
     val permissions by viewModel.permissions.collectAsStateWithLifecycle()
     val pairedDevices by viewModel.pairedDevices.collectAsStateWithLifecycle()
@@ -145,6 +149,7 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
         SlowSoleTab.entries.filter { settings.showDemoTab || it != SlowSoleTab.DEMO }
     }
     var selectedTab by rememberSaveable { mutableStateOf(SlowSoleTab.COCKPIT) }
+    var hausmeisterOpen by rememberSaveable { mutableStateOf(false) }
     val pagerState = rememberPagerState(pageCount = { visibleTabs.size })
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -356,6 +361,7 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
                                 onSetOsmSignature = { viewModel.setOsmSignature(it) },
                                 onSetShowDemoTab = { viewModel.setShowDemoTab(it) },
                                 onSetRgbModeEnabled = { viewModel.setRgbModeEnabled(it) },
+                                onSetHausmeisterEnabled = { viewModel.setHausmeisterEnabled(it) },
                                 onExitRgbMode = { viewModel.exitRgbMode() },
                                 onResetThemePalettes = { viewModel.resetThemePalettes() }
                             )
@@ -363,6 +369,20 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
                             null -> Unit
                         }
                         }
+                    }
+                }
+
+                if (settings.hausmeisterEnabled && !hausmeisterOpen) {
+                    androidx.compose.foundation.layout.Box(modifier = Modifier.align(androidx.compose.ui.Alignment.BottomEnd).padding(end = 18.dp, bottom = 18.dp)) {
+                        FloatingActionButton(onClick = { hausmeisterOpen = true }) { Icon(Icons.Default.Build, contentDescription = "Hausmeister") }
+                    }
+                }
+                if (hausmeisterOpen) {
+                    Box(modifier = Modifier.fillMaxSize().background(colors.background)) {
+                        HausmeisterScreen(originScreen = selectedTab.labelDe, entries = hausmeisterEntries,
+                            onAdd = { screen, text, attachments -> viewModel.addHausmeisterNote(screen, text, attachments) },
+                            onImportScreenshot = { viewModel.importHausmeisterScreenshot(it) }, onDelete = { viewModel.deleteHausmeisterNote(it) },
+                            onExport = { viewModel.exportHausmeisterZip() }, onBack = { hausmeisterOpen = false })
                     }
                 }
 

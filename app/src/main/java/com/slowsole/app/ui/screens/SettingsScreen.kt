@@ -139,6 +139,7 @@ fun SettingsScreen(
     onSetOsmSignature: (String) -> Unit,
     onSetShowDemoTab: (Boolean) -> Unit,
     onSetRgbModeEnabled: (Boolean) -> Unit,
+    onSetHausmeisterEnabled: (Boolean) -> Unit,
     onExitRgbMode: () -> Unit,
     onResetThemePalettes: () -> Unit
 ) {
@@ -191,6 +192,7 @@ fun SettingsScreen(
             onSetOsmSignature = onSetOsmSignature,
             onSetShowDemoTab = onSetShowDemoTab,
             onSetRgbModeEnabled = onSetRgbModeEnabled,
+            onSetHausmeisterEnabled = onSetHausmeisterEnabled,
             onExitRgbMode = onExitRgbMode,
             onResetThemePalettes = onResetThemePalettes
         )
@@ -230,6 +232,7 @@ private fun SettingsScreenContent(
     onSetOsmSignature: (String) -> Unit,
     onSetShowDemoTab: (Boolean) -> Unit,
     onSetRgbModeEnabled: (Boolean) -> Unit,
+    onSetHausmeisterEnabled: (Boolean) -> Unit,
     onExitRgbMode: () -> Unit,
     onResetThemePalettes: () -> Unit
 ) {
@@ -493,6 +496,8 @@ private fun SettingsScreenContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Text("Hausmeister-Symbol anzeigen", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Switch(colors = primarySwitchColors(), checked = settings.hausmeisterEnabled, onCheckedChange = onSetHausmeisterEnabled)
                 Text("RGB-Farben", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 OutlinedButton(
                     onClick = onResetThemePalettes,
