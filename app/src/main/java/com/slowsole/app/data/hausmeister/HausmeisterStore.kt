@@ -37,11 +37,25 @@ class HausmeisterStore(
 
     private val _entries = MutableStateFlow<List<HausmeisterEntry>>(emptyList())
     val entries: StateFlow<List<HausmeisterEntry>> = _entries.asStateFlow()
+    @Volatile
+    private var loaded = false
+    private val _troublesCount = MutableStateFlow(0)
+    val troublesCount: StateFlow<Int> = _troublesCount.asStateFlow()
 
-    suspend fun preload() = withContext(Dispatchers.IO) { mutex.withLock { _entries.value = load() } }
+    suspend fun preload() = withContext(Dispatchers.IO) {
+        mutex.withLock { ensureLoadedLocked() }
+    }
+
+    private fun ensureLoadedLocked() {
+        if (loaded) return
+        _entries.value = load()
+        _troublesCount.value = readTroublesCount()
+        loaded = true
+    }
 
     suspend fun add(screen: String, text: String, attachments: List<String> = emptyList()) = withContext(Dispatchers.IO) {
         mutex.withLock {
+            ensureLoadedLocked()
             val clean = text.trim()
             val cleanAttachments = attachments.filter { it.isNotBlank() }
             if (clean.isEmpty() && cleanAttachments.isEmpty()) return@withContext null
@@ -60,6 +74,7 @@ class HausmeisterStore(
 
     suspend fun update(id: Long, text: String) = withContext(Dispatchers.IO) {
         mutex.withLock {
+            ensureLoadedLocked()
             val updated = _entries.value.map { if (it.id == id) it.copy(text = text.trim()) else it }
             persist(updated)
         }
@@ -67,6 +82,7 @@ class HausmeisterStore(
 
     suspend fun delete(id: Long) = withContext(Dispatchers.IO) {
         mutex.withLock {
+            ensureLoadedLocked()
             val removed = _entries.value.firstOrNull { it.id == id }
             removed?.attachments?.forEach { runCatching { File(it).delete() } }
             persist(_entries.value.filterNot { it.id == id })
@@ -75,10 +91,11 @@ class HausmeisterStore(
 
     suspend fun clear(clearNotes: Boolean, clearScreenshots: Boolean, clearTroubles: Boolean) = withContext(Dispatchers.IO) {
         mutex.withLock {
+            ensureLoadedLocked()
             if (clearScreenshots) screenshotsDir.listFiles()?.forEach { runCatching { it.delete() } }
             val updated = if (clearNotes) emptyList() else _entries.value.map { if (clearScreenshots) it.copy(attachments = emptyList()) else it }
             persist(updated)
-            if (clearTroubles) troubleFile.delete()
+            if (clearTroubles) { troubleFile.delete(); _troublesCount.value = 0 }
         }
     }
 
@@ -86,37 +103,51 @@ class HausmeisterStore(
         runCatching {
             val stamp = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").format(Instant.ofEpochMilli(nowProvider()).atZone(zoneId))
             troubleFile.appendText("[$stamp] [$category] $detail\n", Charsets.UTF_8)
+            _troublesCount.value = readTroublesCount()
         }
     }
 
     fun troublesText(): String = if (troubleFile.exists()) troubleFile.readText(Charsets.UTF_8) else "(Keine Troubles aufgezeichnet)"
 
-    fun exportZip(): File {
-        val entries = _entries.value
-        val notes = formatNotes(entries)
-        txtFile.writeText(notes, Charsets.UTF_8)
-        ZipOutputStream(BufferedOutputStream(FileOutputStream(zipFile))).use { zos ->
-            zos.putNextEntry(ZipEntry(txtFile.name)); zos.write(notes.toByteArray(Charsets.UTF_8)); zos.closeEntry()
-            val troubles = troublesText()
-            zos.putNextEntry(ZipEntry(troubleFile.name)); zos.write(troubles.toByteArray(Charsets.UTF_8)); zos.closeEntry()
-            entries.forEachIndexed { ei, entry ->
-                entry.attachments.forEachIndexed { ai, path ->
-                    val file = File(path)
-                    if (file.exists()) {
-                        val ext = file.extension.ifBlank { "jpg" }
-                        zos.putNextEntry(ZipEntry("screenshots/${ei + 1}_${ai + 1}.${ext.lowercase(Locale.ROOT)}"))
-                        file.inputStream().use { it.copyTo(zos) }
-                        zos.closeEntry()
+    private fun readTroublesCount(): Int = if (troubleFile.exists()) troubleFile.readLines(Charsets.UTF_8).count { it.isNotBlank() } else 0
+
+    suspend fun exportZip(): File = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            ensureLoadedLocked()
+            val entriesSnapshot = _entries.value
+            val notes = formatNotes(entriesSnapshot)
+            txtFile.writeText(notes, Charsets.UTF_8)
+            ZipOutputStream(BufferedOutputStream(FileOutputStream(zipFile))).use { zos ->
+                zos.putNextEntry(ZipEntry(txtFile.name))
+                zos.write(notes.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+
+                val troubles = troublesText()
+                zos.putNextEntry(ZipEntry(troubleFile.name))
+                zos.write(troubles.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+
+                entriesSnapshot.forEachIndexed { entryIndex, entry ->
+                    entry.attachments.forEachIndexed { attachmentIndex, path ->
+                        val file = File(path)
+                        if (file.exists()) {
+                            val extension = file.extension.ifBlank { "jpg" }.lowercase(Locale.ROOT)
+                            val archivePath = "screenshots/${entryIndex + 1}_${attachmentIndex + 1}.$extension"
+                            zos.putNextEntry(ZipEntry(archivePath))
+                            file.inputStream().use { it.copyTo(zos) }
+                            zos.closeEntry()
+                        }
                     }
                 }
             }
+            zipFile
         }
-        return zipFile
     }
 
-    suspend fun importScreenshot(source: java.io.InputStream): String? = withContext(Dispatchers.IO) {
+    suspend fun importScreenshot(source: java.io.InputStream, extension: String = "jpg"): String? = withContext(Dispatchers.IO) {
         runCatching {
-            val file = File(screenshotsDir, "hausmeister_${nowProvider()}.jpg")
+            val safeExtension = extension.lowercase(Locale.ROOT).takeIf { it.matches(Regex("[a-z0-9]{1,8}")) } ?: "jpg"
+            val file = File(screenshotsDir, "hausmeister_${nowProvider()}.$safeExtension")
             file.outputStream().use { source.copyTo(it) }
             file.absolutePath
         }.getOrNull()

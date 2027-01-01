@@ -71,6 +71,8 @@ import com.slowsole.app.ui.theme.RgbPart
 import com.slowsole.app.ui.theme.ThemeField
 import com.slowsole.app.ui.theme.rgbField
 import com.slowsole.app.ui.theme.slowSoleColors
+import com.slowsole.app.ui.theme.slowGlass
+import com.slowsole.app.ui.theme.SlowForestGreen
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -123,10 +125,11 @@ fun DemoScreen(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
+                .slowGlass(RoundedCornerShape(20.dp), accent = SlowForestGreen, elevated = true)
                 .rgbField(ThemeField.SURFACE, RgbPart.BACKGROUND),
             shape = RoundedCornerShape(20.dp),
-            border = BorderStroke(2.dp, borderColor),
-            colors = CardDefaults.cardColors(containerColor = colors.surface)
+            border = BorderStroke(1.dp, borderColor),
+            colors = CardDefaults.cardColors(containerColor = colors.surface.copy(alpha = 0.76f))
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 Row(

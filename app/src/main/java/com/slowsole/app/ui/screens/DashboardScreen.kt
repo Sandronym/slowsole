@@ -79,6 +79,8 @@ import com.slowsole.app.ui.theme.RgbPart
 import com.slowsole.app.ui.theme.ThemeField
 import com.slowsole.app.ui.theme.rgbField
 import com.slowsole.app.ui.theme.slowSoleColors
+import com.slowsole.app.ui.theme.slowGlass
+import com.slowsole.app.ui.theme.SlowForestGreen
 import com.slowsole.app.ui.util.S24PermissionChecklist
 import kotlin.math.roundToInt
 
@@ -169,14 +171,6 @@ fun DashboardScreen(
                     .padding(end = 8.dp)
             ) {
                 Text(
-                    text = "SlowSole",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    color = colors.onBackground,
-                    modifier = Modifier.rgbField(ThemeField.BACKGROUND, RgbPart.TEXT)
-                )
-                Text(
                     text = if (drivingState.isServiceRunning) {
                         "Aktiv · ${drivingState.connectedCarName ?: "Fahrt"}"
                     } else if (useDemoDisplay) {
@@ -186,8 +180,9 @@ fun DashboardScreen(
                     } else {
                         "Noch kein Auto-Bluetooth gewählt"
                     },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onBackground.copy(alpha = 0.72f),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onBackground.copy(alpha = 0.88f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -347,10 +342,11 @@ fun DashboardScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
+                .then(if (isCockpitAlert) Modifier else Modifier.slowGlass(RoundedCornerShape(24.dp), accent = SlowForestGreen, elevated = true))
                 .rgbField(ThemeField.SURFACE, RgbPart.BACKGROUND),
             shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = cardBg),
-            border = BorderStroke(if (isCockpitAlert) 3.dp else 2.dp, cardBorderColor)
+            colors = CardDefaults.cardColors(containerColor = if (isCockpitAlert) cardBg else cardBg.copy(alpha = 0.72f)),
+            border = BorderStroke(if (isCockpitAlert) 3.dp else 1.dp, cardBorderColor)
         ) {
             Column(
                 modifier = Modifier
@@ -439,9 +435,10 @@ fun DashboardScreen(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .slowGlass(RoundedCornerShape(16.dp), accent = SlowForestGreen)
                     .rgbField(ThemeField.SURFACE, RgbPart.BACKGROUND),
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = colors.surface)
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = colors.surface.copy(alpha = 0.72f))
             ) {
                 Row(
                     modifier = Modifier

@@ -96,6 +96,7 @@ import com.slowsole.app.ui.theme.ThemeField
 import com.slowsole.app.ui.theme.rgbAction
 import com.slowsole.app.ui.theme.rgbField
 import com.slowsole.app.ui.theme.slowSoleColors
+import com.slowsole.app.ui.theme.slowGlass
 import com.slowsole.app.ui.util.PermissionAndSystemHelper
 import com.slowsole.app.ui.util.S24PermissionChecklist
 import kotlin.math.roundToInt
@@ -497,7 +498,17 @@ private fun SettingsScreenContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Hausmeister-Symbol anzeigen", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Switch(colors = primarySwitchColors(), checked = settings.hausmeisterEnabled, onCheckedChange = onSetHausmeisterEnabled)
+                Switch(
+                    colors = primarySwitchColors(),
+                    checked = settings.hausmeisterEnabled,
+                    onCheckedChange = onSetHausmeisterEnabled
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text("RGB-Farben", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 OutlinedButton(
                     onClick = onResetThemePalettes,
@@ -1240,11 +1251,12 @@ private fun SettingsTile(
     val fieldIcon = colors.palette.color(field, RgbPart.ICON)
     Card(
         modifier = modifier
+            .slowGlass(RoundedCornerShape(18.dp), accent = fieldBorder, elevated = false)
             .rgbField(field, RgbPart.BACKGROUND)
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = lerp(colors.surface, fieldBg, 0.12f)),
-        border = BorderStroke(1.dp, fieldBorder.copy(alpha = 0.65f))
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = lerp(colors.surface, fieldBg, 0.12f).copy(alpha = 0.78f)),
+        border = BorderStroke(0.8.dp, fieldBorder.copy(alpha = 0.52f))
     ) {
         Row(
             modifier = Modifier

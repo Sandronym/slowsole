@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import com.slowsole.app.audio.AlertAudioPlayer
 import com.slowsole.app.audio.AlertVibrator
 import com.slowsole.app.data.db.SlowSoleDatabase
+import com.slowsole.app.data.hausmeister.HausmeisterStore
 import com.slowsole.app.data.osm.OsmNoteSubmissionClient
 import com.slowsole.app.data.osm.OverpassApiClient
 import com.slowsole.app.data.repository.RadarRepository
@@ -19,8 +20,12 @@ import com.slowsole.app.simulation.TestTrackSimulator
 import com.slowsole.app.tools.CalendarCommandBridge
 import java.io.File
 import kotlin.concurrent.thread
+import kotlin.system.exitProcess
 
 class SlowSoleApplication : Application() {
+
+    lateinit var hausmeisterStore: HausmeisterStore
+        private set
 
     lateinit var database: SlowSoleDatabase
         private set
@@ -54,6 +59,25 @@ class SlowSoleApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        hausmeisterStore = HausmeisterStore(this)
+        val previousExceptionHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            runCatching {
+                val frames = throwable.stackTrace.take(8).joinToString(" ← ") {
+                    "${it.className}.${it.methodName}:${it.lineNumber}"
+                }
+                hausmeisterStore.logTrouble(
+                    category = "App-Absturz",
+                    detail = "Thread ${thread.name} · ${throwable.javaClass.name} · $frames"
+                )
+            }
+            if (previousExceptionHandler != null) {
+                previousExceptionHandler.uncaughtException(thread, throwable)
+            } else {
+                android.os.Process.killProcess(android.os.Process.myPid())
+                exitProcess(10)
+            }
+        }
         database = SlowSoleDatabase.build(this)
         settingsRepository = SettingsRepository(this)
         radarRepository = RadarRepository(
