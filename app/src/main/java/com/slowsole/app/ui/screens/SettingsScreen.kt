@@ -347,8 +347,8 @@ private fun SettingsScreenContent(
             onClick = { activeDialog = SettingsDialog.CALENDAR_BRIDGE },
             info = InfoContent(
                 "OK Google über Kalender-Zwischenbote",
-                "Gemini legt bei „OK Google, Blitzer …“ oder „Baustelle 80 für 2 km“ einen stillen Hilfstermin am 01.01.2030 (ohne Erinnerung) mit Titel [SlowSole] … im Samsung- oder Google-Kalender an.\n\n" +
-                    "Weil der Termin weit in der Zukunft liegt und sofort gelöscht wird, entsteht keinerlei Kalender-Benachrichtigung, kein Popup und kein Ton. Private Termine bleiben komplett unberührt."
+                "Gemini legt bei „OK Google, Blitzer …“ oder „Baustelle 80 für 2 km“ im lokalen @Samsung Kalender einen stillen Hilfstermin für übermorgen 03:00 Uhr (ohne Erinnerung) mit Titel [SlowSole] … an.\n\n" +
+                    "Übermorgen liegt immer im Sync-Fenster und doch > 48 Std. voraus – daher klingelt der Kalender nie und SlowSole erkennt & löscht den Eintrag sofort."
             ),
             onInfo = { infoDialog = it }
         )
@@ -832,6 +832,13 @@ private fun SettingsScreenContent(
             calendarBridgeStatus.lastResultMessage?.let { lastRes ->
                 Text(
                     text = "Ergebnis: $lastRes",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            calendarBridgeStatus.lastDiagnostic?.let { diag ->
+                Text(
+                    text = "Diagnose: $diag",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

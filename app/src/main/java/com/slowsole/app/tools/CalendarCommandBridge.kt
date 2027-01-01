@@ -32,6 +32,7 @@ data class CalendarBridgeStatus(
     val deletedCount: Int = 0,
     val lastCommandText: String? = null,
     val lastResultMessage: String? = null,
+    val lastDiagnostic: String? = null,
     val lastProcessedAtMs: Long? = null
 )
 
@@ -160,13 +161,14 @@ object CalendarCommandParser {
 
     /**
      * Ready-to-copy German instruction prompt for Gemini ("Anweisungen für Gemini" / "Gemerkte Informationen").
-     * Uses a fixed day (01.01.2030, 03:00, no reminder) so SlowSole only scans one indexed day at 4 Hz
-     * and the Calendar app never fires any notification sound or popup.
+     * Uses @Samsung Kalender (local on-device write, < 1 s without cloud sync delay) and schedules
+     * for overmorrow at 03:00 WITHOUT reminder: always inside Android's sync window, yet > 48 h away
+     * so the calendar never triggers a notification sound or popup today.
      */
     const val GEMINI_INSTRUCTIONS_PROMPT_DE: String =
         "Wenn ich beim Autofahren einen Blitzer, ein Radar, eine Baustelle oder eine Tempolimit-Korrektur melde oder löschen möchte (z. B. „mobiler Blitzer vor 100 m für 100“, „fester Blitzer hier 50“, „Baustelle 80 für 2 km“, „Baustelle Ende“, „Schild 70 beginnt 200 m früher“, „lösche den letzten Blitzer“):\n" +
             "1. Stelle keine Rückfragen und öffne keine App.\n" +
-            "2. Erstelle sofort einen Kalendereintrag im Samsung Kalender (bevorzugt, lokal) am 1. Januar 2030 um 03:00 Uhr (Dauer 5 Minuten), ausdrücklich OHNE Erinnerung/Benachrichtigung – immer genau am 01.01.2030, niemals heute.\n" +
+            "2. Nutze @Samsung Kalender (lokal, NICHT Google Kalender) und erstelle sofort einen Termin für übermorgen um 03:00 Uhr (Dauer 5 Minuten), ausdrücklich OHNE Erinnerung/Benachrichtigung – niemals für heute.\n" +
             "3. Der Titel MUSS exakt mit [SlowSole] beginnen, gefolgt vom kurzen Befehl, z. B.:\n" +
             "   - [SlowSole] Mobiler Blitzer vor 100 m für 100 km/h\n" +
             "   - [SlowSole] Baustelle 80 für 2 km\n" +
@@ -306,13 +308,24 @@ class CalendarCommandBridge(
             }
         }
 
-        // 1) Hot path: indexed single-day lookup on fixed target day 01.01.2030 (< 1 ms)
-        var candidates = queryFixedTargetDayEvents(app)
+        // 1) Hot path: indexed near-term lookup (today .. +5 days, covers "übermorgen" & stays inside Android sync window)
+        val (nearCandidates, scannedNear, nearError) = queryNearTermEvents(app)
+        var candidates = nearCandidates
 
-        // 2) Occasional fallback sweep in case Gemini ignored the 01.01.2030 date
+        // 2) Secondary fallback sweep (catches any off-date [SlowSole] event e.g. from older 2030 prompt)
         if (candidates.isEmpty() && includeFallbackSweep) {
             lastFallbackSweepMs = System.currentTimeMillis()
             candidates = queryFallbackSlowSoleEvents(app)
+        }
+
+        if (includeFallbackSweep || candidates.isNotEmpty() || nearError != null) {
+            val calCount = countVisibleCalendars(app)
+            val diag = if (nearError != null) {
+                "Kalender-Fehler: $nearError"
+            } else {
+                "$calCount Kalender sichtbar · $scannedNear Termine im 5-Tage-Fenster · ${candidates.size} [SlowSole]"
+            }
+            _status.value = _status.value.copy(lastDiagnostic = diag)
         }
 
         if (candidates.isEmpty()) return@withLock 0
@@ -377,39 +390,82 @@ class CalendarCommandBridge(
         val dtStartMs: Long
     )
 
+    private data class NearQueryOutcome(
+        val events: List<CalendarCommandEvent>,
+        val scannedRows: Int,
+        val errorMessage: String?
+    )
+
     /**
-     * Ultra-fast indexed range query covering ONLY the fixed day 01.01.2030.
-     * Avoids scanning years of normal calendar events.
+     * Ultra-fast indexed DTSTART range query covering today (-2 h) through +5 days (includes "übermorgen").
+     * Always stays well inside Google Calendar's 1-year Android sync window AND hits Samsung Calendar instantly.
      */
-    private fun queryFixedTargetDayEvents(context: Context): List<CalendarCommandEvent> {
+    private fun queryNearTermEvents(context: Context): NearQueryOutcome {
+        val nowMs = System.currentTimeMillis()
+        val windowStart = nowMs - 2L * 3_600_000L
+        val windowEnd = nowMs + 5L * 24L * 3_600_000L
         val projection = arrayOf(
             CalendarContract.Events._ID,
             CalendarContract.Events.TITLE,
             CalendarContract.Events.DESCRIPTION,
-            CalendarContract.Events.DTSTART,
-            CalendarContract.Events.DELETED
+            CalendarContract.Events.DTSTART
         )
-        val selection =
+        val selectionWithDeleted =
             "(${CalendarContract.Events.DELETED} IS NULL OR ${CalendarContract.Events.DELETED} != 1) AND " +
                 "${CalendarContract.Events.DTSTART} >= ? AND ${CalendarContract.Events.DTSTART} <= ?"
-        val selectionArgs = arrayOf(
-            CalendarCommandParser.TARGET_DAY_WINDOW_START_MS.toString(),
-            CalendarCommandParser.TARGET_DAY_WINDOW_END_MS.toString()
-        )
-        return runCatching {
+        val selectionArgs = arrayOf(windowStart.toString(), windowEnd.toString())
+
+        val firstTry = runCatching {
             readEventsFromQuery(
                 context = context,
                 projection = projection,
-                selection = selection,
+                selection = selectionWithDeleted,
                 selectionArgs = selectionArgs,
-                sortOrder = "${CalendarContract.Events._ID} ASC",
-                fallbackNowMs = CalendarCommandParser.TARGET_DAY_EPOCH_UTC_MS
+                sortOrder = "${CalendarContract.Events._ID} DESC",
+                fallbackNowMs = nowMs
             )
-        }.getOrDefault(emptyList())
+        }
+        if (firstTry.isSuccess) {
+            val (events, rows) = firstTry.getOrThrow()
+            return NearQueryOutcome(events = events, scannedRows = rows, errorMessage = null)
+        }
+
+        // Defensive retry without DELETED column in case a manufacturer provider restricts it
+        val selectionPlain = "${CalendarContract.Events.DTSTART} >= ? AND ${CalendarContract.Events.DTSTART} <= ?"
+        val secondTry = runCatching {
+            readEventsFromQuery(
+                context = context,
+                projection = projection,
+                selection = selectionPlain,
+                selectionArgs = selectionArgs,
+                sortOrder = "${CalendarContract.Events._ID} DESC",
+                fallbackNowMs = nowMs
+            )
+        }
+        return secondTry.fold(
+            onSuccess = { (events, rows) -> NearQueryOutcome(events = events, scannedRows = rows, errorMessage = null) },
+            onFailure = { err ->
+                NearQueryOutcome(
+                    events = emptyList(),
+                    scannedRows = 0,
+                    errorMessage = err.message?.take(80) ?: err.javaClass.simpleName
+                )
+            }
+        )
     }
 
+    private fun countVisibleCalendars(context: Context): Int = runCatching {
+        context.contentResolver.query(
+            CalendarContract.Calendars.CONTENT_URI,
+            arrayOf(CalendarContract.Calendars._ID),
+            null,
+            null,
+            null
+        )?.use { it.count } ?: 0
+    }.getOrDefault(0)
+
     /**
-     * Secondary fallback sweep for any `[SlowSole]` event Gemini might have placed on another date.
+     * Secondary fallback sweep for any `[SlowSole]` event Gemini might have placed outside the 5-day window.
      */
     private fun queryFallbackSlowSoleEvents(context: Context): List<CalendarCommandEvent> {
         val nowMs = System.currentTimeMillis()
@@ -417,8 +473,7 @@ class CalendarCommandBridge(
             CalendarContract.Events._ID,
             CalendarContract.Events.TITLE,
             CalendarContract.Events.DESCRIPTION,
-            CalendarContract.Events.DTSTART,
-            CalendarContract.Events.DELETED
+            CalendarContract.Events.DTSTART
         )
         val targetedSelection =
             "(${CalendarContract.Events.DELETED} IS NULL OR ${CalendarContract.Events.DELETED} != 1) AND (" +
@@ -426,7 +481,7 @@ class CalendarCommandBridge(
                 "${CalendarContract.Events.DESCRIPTION} LIKE ? OR ${CalendarContract.Events.DESCRIPTION} LIKE ?)"
         val targetedArgs = arrayOf("%slowsole%", "%slow sole%", "%slowsole%", "%slow sole%")
 
-        return runCatching {
+        val targeted = runCatching {
             readEventsFromQuery(
                 context = context,
                 projection = projection,
@@ -435,7 +490,24 @@ class CalendarCommandBridge(
                 sortOrder = "${CalendarContract.Events._ID} DESC",
                 fallbackNowMs = nowMs,
                 limit = 20
-            )
+            ).first
+        }
+        if (targeted.isSuccess) return targeted.getOrDefault(emptyList())
+
+        // Fallback without DELETED column
+        val plainSelection =
+            "${CalendarContract.Events.TITLE} LIKE ? OR ${CalendarContract.Events.TITLE} LIKE ? OR " +
+                "${CalendarContract.Events.DESCRIPTION} LIKE ? OR ${CalendarContract.Events.DESCRIPTION} LIKE ?"
+        return runCatching {
+            readEventsFromQuery(
+                context = context,
+                projection = projection,
+                selection = plainSelection,
+                selectionArgs = targetedArgs,
+                sortOrder = "${CalendarContract.Events._ID} DESC",
+                fallbackNowMs = nowMs,
+                limit = 20
+            ).first
         }.getOrDefault(emptyList())
     }
 
@@ -447,8 +519,9 @@ class CalendarCommandBridge(
         sortOrder: String,
         fallbackNowMs: Long,
         limit: Int = Int.MAX_VALUE
-    ): List<CalendarCommandEvent> {
+    ): Pair<List<CalendarCommandEvent>, Int> {
         val results = ArrayList<CalendarCommandEvent>()
+        var scanned = 0
         context.contentResolver.query(
             CalendarContract.Events.CONTENT_URI,
             projection,
@@ -460,7 +533,6 @@ class CalendarCommandBridge(
             val titleIdx = cursor.getColumnIndex(CalendarContract.Events.TITLE)
             val descIdx = cursor.getColumnIndex(CalendarContract.Events.DESCRIPTION)
             val startIdx = cursor.getColumnIndex(CalendarContract.Events.DTSTART)
-            var scanned = 0
             while (cursor.moveToNext() && scanned < limit) {
                 scanned++
                 if (idIdx < 0) continue
@@ -473,7 +545,7 @@ class CalendarCommandBridge(
                 results.add(CalendarCommandEvent(id = id, commandText = cmd, dtStartMs = dtStart))
             }
         }
-        return results
+        return results to scanned
     }
 
     private fun deleteCalendarEvent(context: Context, eventId: Long): Boolean {

@@ -61,8 +61,9 @@ class CalendarBridgeAndSpeedZoneTest {
         assertNull(CalendarCommandParser.extractSlowSoleCommand("Baustelle am Haus besichtigen"))
         assertNull(CalendarCommandParser.extractSlowSoleCommand("Meeting mit Team", "Bitte pünktlich sein"))
 
-        // Gemini instruction prompt must schedule silently on fixed day 01.01.2030 (never "now") so Calendar never notifies
-        assertTrue(CalendarCommandParser.GEMINI_INSTRUCTIONS_PROMPT_DE.contains("2030"))
+        // Gemini instruction prompt must schedule silently on local @Samsung Kalender for overmorrow (inside sync window, >48h away)
+        assertTrue(CalendarCommandParser.GEMINI_INSTRUCTIONS_PROMPT_DE.contains("@Samsung Kalender"))
+        assertTrue(CalendarCommandParser.GEMINI_INSTRUCTIONS_PROMPT_DE.contains("übermorgen"))
         assertTrue(CalendarCommandParser.GEMINI_INSTRUCTIONS_PROMPT_DE.contains("OHNE Erinnerung"))
 
         // Hardfacts popup formatting: concise facts only, zero "24h" / "24 Stunden" fluff
