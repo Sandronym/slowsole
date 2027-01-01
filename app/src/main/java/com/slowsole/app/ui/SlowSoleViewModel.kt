@@ -7,6 +7,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.slowsole.app.SlowSoleApplication
 import com.slowsole.app.data.db.TileCacheEntity
+import com.slowsole.app.data.hausmeister.HausmeisterEntry
+import com.slowsole.app.data.hausmeister.HausmeisterStore
 import com.slowsole.app.data.repository.OsmCacheStatus
 import com.slowsole.app.data.settings.AudioOutputMode
 import com.slowsole.app.data.settings.ThemeMode
@@ -40,6 +42,8 @@ import kotlinx.coroutines.launch
 class SlowSoleViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application as SlowSoleApplication
+    val hausmeisterStore = HausmeisterStore(application)
+    val hausmeisterEntries: StateFlow<List<HausmeisterEntry>> = hausmeisterStore.entries
 
     val settings: StateFlow<UserSettings> = app.settingsRepository.settingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, UserSettings())
@@ -69,6 +73,7 @@ class SlowSoleViewModel(application: Application) : AndroidViewModel(application
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
 
     init {
+        viewModelScope.launch { hausmeisterStore.preload() }
         refreshPermissionsAndBluetooth()
         viewModelScope.launch {
             settings.collect { s ->
@@ -328,6 +333,13 @@ class SlowSoleViewModel(application: Application) : AndroidViewModel(application
     }
     fun setOsmSignature(sig: String) = viewModelScope.launch { app.settingsRepository.setOsmContributorSignature(sig) }
     fun setShowDemoTab(enabled: Boolean) = viewModelScope.launch { app.settingsRepository.setShowDemoTab(enabled) }
+    fun setHausmeisterEnabled(enabled: Boolean) = viewModelScope.launch { app.settingsRepository.setHausmeisterEnabled(enabled) }
+    fun addHausmeisterNote(screen: String, text: String, attachments: List<String> = emptyList()) = viewModelScope.launch { hausmeisterStore.add(screen, text, attachments) }
+    fun updateHausmeisterNote(id: Long, text: String) = viewModelScope.launch { hausmeisterStore.update(id, text) }
+    fun deleteHausmeisterNote(id: Long) = viewModelScope.launch { hausmeisterStore.delete(id) }
+    fun clearHausmeister(clearNotes: Boolean, clearScreenshots: Boolean, clearTroubles: Boolean) = viewModelScope.launch { hausmeisterStore.clear(clearNotes, clearScreenshots, clearTroubles) }
+    fun exportHausmeisterZip(): java.io.File = hausmeisterStore.exportZip()
+    suspend fun importHausmeisterScreenshot(stream: java.io.InputStream): String? = hausmeisterStore.importScreenshot(stream)
     fun setRgbModeEnabled(enabled: Boolean) = viewModelScope.launch { app.settingsRepository.setRgbModeEnabled(enabled) }
 
     fun setThemePalettes(config: ThemePaletteConfig) = viewModelScope.launch {

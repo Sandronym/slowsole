@@ -62,6 +62,7 @@ data class UserSettings(
     val osmContributorSignature: String = "SlowSole",
     val showDemoTab: Boolean = true,
     val rgbModeEnabled: Boolean = false,
+    val hausmeisterEnabled: Boolean = true,
     val themePalettes: ThemePaletteConfig? = null
 ) {
     fun toWarningConfig(): WarningConfig = WarningConfig(
@@ -106,6 +107,7 @@ class SettingsRepository(private val context: Context) {
             osmContributorSignature = prefs[KEY_OSM_SIGNATURE] ?: "SlowSole",
             showDemoTab = prefs[KEY_SHOW_DEMO_TAB] ?: true,
             rgbModeEnabled = prefs[KEY_RGB_MODE] ?: false,
+            hausmeisterEnabled = prefs[KEY_HAUSMEISTER_ENABLED] ?: true,
             themePalettes = paletteRaw?.takeIf { it.isNotBlank() }?.let {
                 runCatching { ThemePaletteConfig.decode(it, dark = themeMode != ThemeMode.LIGHT) }.getOrNull()
             }
@@ -179,6 +181,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setOsmContributorSignature(sig: String) = update { it[KEY_OSM_SIGNATURE] = sig.trim().ifBlank { "SlowSole" } }
     suspend fun setShowDemoTab(enabled: Boolean) = update { it[KEY_SHOW_DEMO_TAB] = enabled }
     suspend fun setRgbModeEnabled(enabled: Boolean) = update { it[KEY_RGB_MODE] = enabled }
+    suspend fun setHausmeisterEnabled(enabled: Boolean) = update { it[KEY_HAUSMEISTER_ENABLED] = enabled }
     suspend fun setThemePalettes(config: ThemePaletteConfig?) = update { prefs ->
         if (config == null) prefs.remove(KEY_THEME_PALETTES) else prefs[KEY_THEME_PALETTES] = config.toJson()
     }
@@ -214,6 +217,7 @@ class SettingsRepository(private val context: Context) {
         private val KEY_OSM_SIGNATURE = stringPreferencesKey("osm_signature")
         private val KEY_SHOW_DEMO_TAB = booleanPreferencesKey("show_demo_tab")
         private val KEY_RGB_MODE = booleanPreferencesKey("rgb_mode_enabled")
+        private val KEY_HAUSMEISTER_ENABLED = booleanPreferencesKey("hausmeister_enabled")
         private val KEY_THEME_PALETTES = stringPreferencesKey("theme_palettes_json")
 
         fun encodeCarDevices(devices: List<CarBluetoothDevice>): String {
