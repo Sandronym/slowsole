@@ -761,10 +761,10 @@ private fun SettingsScreenContent(
             title = "OK Google & Kalender",
             info = InfoContent(
                 "OK Google über Kalender-Zwischenbote",
-                "So klappt es am Samsung Galaxy S24 komplett freihändig und komplett lautlos (ohne Kalender-Benachrichtigung):\n\n" +
-                    "1. Unten „Gemini-Anweisung kopieren“ tippen und in Gemini → Einstellungen → Anweisungen für Gemini (Gemerkte Infos) speichern. Die Anweisung legt Hilfstermine auf den 01.01.2030 ohne Erinnerung – dadurch klingelt und blinkt der Kalender nie.\n" +
+                "So klappt es am Samsung Galaxy S24 komplett freihändig, lautlos und metergenau trotz Google-Kalender-Sync:\n\n" +
+                    "1. Unten „Gemini-Anweisung kopieren“ tippen und in Gemini → Einstellungen → Anweisungen für Gemini (Gemerkte Infos) speichern. Gemini nutzt einfach deinen normalen Google Kalender und legt Hilfstermine auf übermorgen 03:00 Uhr ohne Erinnerung – dadurch klingelt der Kalender nie.\n" +
                     "2. In Gemini → Gemini auf dem Sperrbildschirm → „Ohne Entsperren verwenden“ aktivieren.\n" +
-                    "3. Optional: In S24 Einstellungen → Sperrbildschirm → Extend Unlock → Vertrauenswürdige Geräte dein Autoradio-Bluetooth hinzufügen.\n" +
+                    "3. Sobald du „OK Google“ sagst, merkt sich SlowSole sekundengenau den Startzeitpunkt deiner Ansage und springt bei Eintreffen des Kalendereintrags automatisch exakt an diesen Punkt deiner GPS-Spur zurück.\n" +
                     "4. Hier Kalender-Zugriff erlauben – SlowSole liest nur [SlowSole]-Termine und löscht sie (samt evtl. Erinnerungen) sofort wieder."
             ),
             onDismiss = { activeDialog = null },
@@ -822,6 +822,23 @@ private fun SettingsScreenContent(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            val voiceStartLabel = calendarBridgeStatus.lastVoiceStartAtMs?.let { ts ->
+                val fmt = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.GERMAN)
+                val ageSec = ((System.currentTimeMillis() - ts) / 1_000L).coerceAtLeast(0L)
+                "${fmt.format(java.util.Date(ts))} (vor ${ageSec} s)"
+            } ?: "Noch keiner erkannt – einfach „OK Google“ testen"
+            Text(
+                text = "Letzter Sprach-Start (Mikro): $voiceStartLabel",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (calendarBridgeStatus.lastVoiceStartAtMs != null) colors.onNeutral else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            calendarBridgeStatus.lastTimeCompensationLabel?.let { comp ->
+                Text(
+                    text = "GPS-Zeit-Ausgleich: $comp",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onNeutral
+                )
+            }
             calendarBridgeStatus.lastCommandText?.let { lastCmd ->
                 Text(
                     text = "Letzter Befehl: $lastCmd",
@@ -870,7 +887,7 @@ private fun SettingsScreenContent(
                 Text("Kalender jetzt auf [SlowSole] prüfen", maxLines = 1)
             }
             Text(
-                text = "Beispiele: „OK Google, mobiler Blitzer vor 100 m für 100“ · „Baustelle 80 für 2 km“ · „Schild 70 beginnt 200 m früher“ · „Baustelle Ende“",
+                text = "Tipp (klappt beim 1. Mal): „OK Google, Termin: Blitzer 50 vor 50 m“ · „OK Google, Termin: Baustelle 80 für 2 km“ · „OK Google, Termin: Baustelle Ende“",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

@@ -160,7 +160,8 @@ object SlowSoleRadarTools {
     suspend fun executeNaturalCommand(
         app: SlowSoleApplication,
         rawText: String,
-        speakConfirmation: Boolean = false
+        speakConfirmation: Boolean = false,
+        referenceTimestampMs: Long? = null
     ): RadarToolResult {
         val settings = app.settingsRepository.settingsFlow.first()
         val parsed = GermanRadarCommandParser.parse(rawText, settings.defaultReportedRadarType)
@@ -170,7 +171,12 @@ object SlowSoleRadarTools {
                 messageDe = "Kein gültiger Blitzer- oder Tempolimit-Befehl erkannt."
             )
         }
-        return executeParsedCommand(app, parsed, speakConfirmation)
+        return executeParsedCommand(
+            app = app,
+            parsed = parsed,
+            speakConfirmation = speakConfirmation,
+            referenceTimestampMs = referenceTimestampMs
+        )
     }
 
     suspend fun reportSpeedLimitZone(
@@ -291,7 +297,8 @@ object SlowSoleRadarTools {
     suspend fun executeParsedCommand(
         app: SlowSoleApplication,
         parsed: ParsedRadarCommand,
-        speakConfirmation: Boolean = false
+        speakConfirmation: Boolean = false,
+        referenceTimestampMs: Long? = null
     ): RadarToolResult {
         val settings = app.settingsRepository.settingsFlow.first()
         val hasLiveFix = app.liveBreadcrumbBuffer.latest() != null ||
@@ -392,7 +399,8 @@ object SlowSoleRadarTools {
                                 contributorSignature = settings.osmContributorSignature,
                                 allowOsmSubmission = settings.allowOsmSubmissions,
                                 isDemoMode = false,
-                                defaultConstructionLengthMeters = settings.defaultConstructionLengthMeters
+                                defaultConstructionLengthMeters = settings.defaultConstructionLengthMeters,
+                                referenceTimestampMs = referenceTimestampMs
                             )
                             RadarToolResult(
                                 success = true,
@@ -436,7 +444,8 @@ object SlowSoleRadarTools {
                                 currentRoadSpeedLimitKmh = app.drivingStateHolder.state.value.currentSpeedLimitKmh,
                                 contributorSignature = settings.osmContributorSignature,
                                 allowOsmSubmission = settings.allowOsmSubmissions,
-                                isDemoMode = false
+                                isDemoMode = false,
+                                referenceTimestampMs = referenceTimestampMs
                             )
                             RadarToolResult(
                                 success = true,

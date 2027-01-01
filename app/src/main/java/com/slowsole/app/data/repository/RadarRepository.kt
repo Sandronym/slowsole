@@ -308,14 +308,26 @@ class RadarRepository(
         currentRoadSpeedLimitKmh: Int?,
         contributorSignature: String,
         allowOsmSubmission: Boolean = false,
-        isDemoMode: Boolean = false
+        isDemoMode: Boolean = false,
+        referenceTimestampMs: Long? = null
     ): ReportedRadarResult {
         val targetPoint = when (val placement = command.placement) {
-            is RadarPlacementOffset.Here -> breadcrumbBuffer.latest() ?: fallbackLocation
+            is RadarPlacementOffset.Here ->
+                referenceTimestampMs?.let { breadcrumbBuffer.pointAtTimestamp(it) }
+                    ?: breadcrumbBuffer.latest()
+                    ?: fallbackLocation
             is RadarPlacementOffset.BehindMeters ->
-                breadcrumbBuffer.pointMetersBehind(placement.meters, fallbackLocation.bearingDegrees) ?: fallbackLocation
+                breadcrumbBuffer.pointMetersBehindFromTimestamp(
+                    referenceTimestampMs = referenceTimestampMs,
+                    distanceMeters = placement.meters,
+                    fallbackBearingDegrees = fallbackLocation.bearingDegrees
+                ) ?: fallbackLocation
             is RadarPlacementOffset.AheadMeters ->
-                breadcrumbBuffer.pointMetersAhead(placement.meters, fallbackLocation.bearingDegrees) ?: fallbackLocation
+                breadcrumbBuffer.pointMetersAheadFromTimestamp(
+                    referenceTimestampMs = referenceTimestampMs,
+                    distanceMeters = placement.meters,
+                    currentHeadingDegrees = fallbackLocation.bearingDegrees
+                ) ?: fallbackLocation
         }
 
         val effectiveLimit = command.speedLimitKmh ?: currentRoadSpeedLimitKmh
@@ -377,14 +389,26 @@ class RadarRepository(
         contributorSignature: String,
         allowOsmSubmission: Boolean = false,
         isDemoMode: Boolean = false,
-        defaultConstructionLengthMeters: Double = SpeedLimitZone.DEFAULT_CONSTRUCTION_LENGTH_METERS
+        defaultConstructionLengthMeters: Double = SpeedLimitZone.DEFAULT_CONSTRUCTION_LENGTH_METERS,
+        referenceTimestampMs: Long? = null
     ): ReportedSpeedZoneResult {
         val startPoint = when (val placement = command.placement) {
-            is RadarPlacementOffset.Here -> breadcrumbBuffer.latest() ?: fallbackLocation
+            is RadarPlacementOffset.Here ->
+                referenceTimestampMs?.let { breadcrumbBuffer.pointAtTimestamp(it) }
+                    ?: breadcrumbBuffer.latest()
+                    ?: fallbackLocation
             is RadarPlacementOffset.BehindMeters ->
-                breadcrumbBuffer.pointMetersBehind(placement.meters, fallbackLocation.bearingDegrees) ?: fallbackLocation
+                breadcrumbBuffer.pointMetersBehindFromTimestamp(
+                    referenceTimestampMs = referenceTimestampMs,
+                    distanceMeters = placement.meters,
+                    fallbackBearingDegrees = fallbackLocation.bearingDegrees
+                ) ?: fallbackLocation
             is RadarPlacementOffset.AheadMeters ->
-                breadcrumbBuffer.pointMetersAhead(placement.meters, fallbackLocation.bearingDegrees) ?: fallbackLocation
+                breadcrumbBuffer.pointMetersAheadFromTimestamp(
+                    referenceTimestampMs = referenceTimestampMs,
+                    distanceMeters = placement.meters,
+                    currentHeadingDegrees = fallbackLocation.bearingDegrees
+                ) ?: fallbackLocation
         }
 
         val kind = command.speedZoneKind ?: SpeedLimitZoneKind.TEMPORARY_CONSTRUCTION

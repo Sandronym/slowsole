@@ -91,12 +91,12 @@ class CalendarBridgeAndSpeedZoneTest {
         assertEquals(100, routedParsed.speedLimitKmh)
         assertEquals(RadarPlacementOffset.BehindMeters(50.0), routedParsed.placement)
 
-        // Gemini instruction prompt must enforce dual routing ([SlowSole] - @Samsung Kalender - ...)
-        assertTrue(CalendarCommandParser.GEMINI_INSTRUCTIONS_PROMPT_DE.contains("[SlowSole] - @Samsung Kalender -"))
-        assertTrue(CalendarCommandParser.GEMINI_INSTRUCTIONS_PROMPT_DE.contains("@Google Kalender"))
+        // Gemini instruction prompt must use Google Calendar cleanly with [SlowSole] translation + overmorrow
+        assertTrue(CalendarCommandParser.GEMINI_INSTRUCTIONS_PROMPT_DE.contains("[SlowSole]"))
+        assertTrue(CalendarCommandParser.GEMINI_INSTRUCTIONS_PROMPT_DE.contains("Google Kalender"))
         assertTrue(CalendarCommandParser.GEMINI_INSTRUCTIONS_PROMPT_DE.contains("übermorgen"))
 
-        // Hardfacts popup formatting: concise facts only, zero "24h" / "24 Stunden" fluff
+        // Hardfacts popup formatting: concise facts only, zero "24h" / "24 Stunden" fluff, plus optional -Xs time jump
         val mobilePopup = CalendarCommandParser.formatHardfactsPopup(
             RadarToolResult(
                 success = true,
@@ -105,10 +105,11 @@ class CalendarBridgeAndSpeedZoneTest {
                 placementDe = "100 m zurück",
                 speedLimitKmh = 100,
                 driveMode = "live"
-            )
+            ),
+            timeCompensationSeconds = 12
         )
         assertEquals("Mobiler Blitzer · 100 km/h", mobilePopup.headline)
-        assertEquals("100 m zurück", mobilePopup.detail)
+        assertEquals("100 m zurück · -12 s", mobilePopup.detail)
         assertFalse(mobilePopup.headline.contains("24"))
         assertFalse(mobilePopup.detail.contains("24"))
 
@@ -287,6 +288,116 @@ class CalendarBridgeAndSpeedZoneTest {
         )
         assertEquals(1, deleted.size)
         assertNull(repo.resolveActiveSpeedLimitZone(earlyLat, earlyLon, headingDegrees = 90f))
+    }
+
+    @Test
+    fun gpsBreadcrumbBuffer_jumpsBackToExactSpeechStartTimestampAndOffsetsFromThere() {
+        val t0 = 1_700_000_000_000L
+        val buffer = GpsBreadcrumbBuffer()
+
+        // Simulate driving north at 25 m/s (90 km/h) for 20 s (500 m), then turning east for 10 s (250 m)
+        var lat = 48.1351
+        var lon = 11.5820
+        buffer.record(GeoPoint(lat, lon, bearingDegrees = 0f, speedKmh = 90f, timestampMs = t0))
+        val pointsBySec = HashMap<Int, GeoPoint>()
+        pointsBySec[0] = GeoPoint(lat, lon, bearingDegrees = 0f, speedKmh = 90f, timestampMs = t0)
+        for (sec in 1..20) {
+            val (nextLat, nextLon) = GeoMath.projectPoint(lat, lon, 0.0, 25.0)
+            lat = nextLat
+            lon = nextLon
+            val pt = GeoPoint(lat, lon, bearingDegrees = 0f, speedKmh = 90f, timestampMs = t0 + sec * 1_000L)
+            buffer.record(pt)
+            pointsBySec[sec] = pt
+        }
+        for (sec in 21..30) {
+            val (nextLat, nextLon) = GeoMath.projectPoint(lat, lon, 90.0, 25.0)
+            lat = nextLat
+            lon = nextLon
+            val pt = GeoPoint(lat, lon, bearingDegrees = 90f, speedKmh = 90f, timestampMs = t0 + sec * 1_000L)
+            buffer.record(pt)
+            pointsBySec[sec] = pt
+        }
+
+        // User said "OK Google, Blitzer vor 50 m" at t = 14 s (350 m north), calendar synced at t = 30 s (around the corner!)
+        val speechStartMs = t0 + 14_000L
+        val atSpeechStart = buffer.pointAtTimestamp(speechStartMs)
+        assertNotNull(atSpeechStart)
+        val distToT14 = GeoMath.haversineDistanceMeters(
+            atSpeechStart!!.latitude, atSpeechStart.longitude,
+            pointsBySec[14]!!.latitude, pointsBySec[14]!!.longitude
+        )
+        assertTrue("Expected exact anchor at t=14s, got ${distToT14}m", distToT14 < 1.0)
+
+        // "vor 50 m" relative to speech start (t=14s = 350m) must land at t=12s (300m north), NOT around the corner!
+        val radarPos = buffer.pointMetersBehindFromTimestamp(speechStartMs, 50.0)
+        assertNotNull(radarPos)
+        val distToT12 = GeoMath.haversineDistanceMeters(
+            radarPos!!.latitude, radarPos.longitude,
+            pointsBySec[12]!!.latitude, pointsBySec[12]!!.longitude
+        )
+        assertTrue("Expected 50m behind t=14s to land at t=12s, got ${distToT12}m", distToT12 < 2.0)
+
+        // "in 100 m" relative to speech start (t=14s) must follow the actually driven path to t=18s (450m north)
+        val aheadPos = buffer.pointMetersAheadFromTimestamp(speechStartMs, 100.0)
+        assertNotNull(aheadPos)
+        val distToT18 = GeoMath.haversineDistanceMeters(
+            aheadPos!!.latitude, aheadPos.longitude,
+            pointsBySec[18]!!.latitude, pointsBySec[18]!!.longitude
+        )
+        assertTrue("Expected 100m ahead of t=14s to land at t=18s, got ${distToT18}m", distToT18 < 2.0)
+    }
+
+    @Test
+    fun speechStartTimestampTracker_capturesSpeechStartAndRejectsPhoneCallsAndStaleBursts() {
+        var now = 1_700_000_000_000L
+        val tracker = SpeechStartTimestampTracker(clockMs = { now })
+
+        // t=0: User says "OK Google..." -> mic turns ON
+        val startedAt = tracker.onRecordingStateChanged(isRecording = true, isPhoneCallActive = false)
+        assertEquals(now, startedAt)
+        val speechStart = now
+
+        // t=4s: User finishes speaking -> mic turns OFF
+        now += 4_000L
+        assertNull(tracker.onRecordingStateChanged(isRecording = false))
+
+        // t=18s: Google Calendar event syncs in 18s after speech start!
+        now += 14_000L
+        val resolved = tracker.peekForCalendarCommand(nowMs = now, isGoogleCloudCalendar = true)
+        assertTrue(resolved.fromVoiceDetector)
+        assertEquals(speechStart, resolved.timestampMs)
+        assertEquals(18, resolved.offsetSeconds)
+        assertEquals("Sprach-Start (-18 s)", resolved.label)
+
+        // If NOT consumed yet (GPS retry), peeking again still returns the same burst
+        val retryPeek = tracker.peekForCalendarCommand(nowMs = now + 1_000L, isGoogleCloudCalendar = true)
+        assertEquals(speechStart, retryPeek.timestampMs)
+
+        // Once consumed, a subsequent typed Google Calendar command falls back cleanly (-6s)
+        tracker.markConsumed(resolved)
+        val fallbackGoogle = tracker.peekForCalendarCommand(nowMs = now + 2_000L, isGoogleCloudCalendar = true)
+        assertFalse(fallbackGoogle.fromVoiceDetector)
+        assertEquals(6, fallbackGoogle.offsetSeconds)
+        assertEquals((now + 2_000L) - 6_000L, fallbackGoogle.timestampMs)
+
+        // Local Samsung calendar without speech burst uses 0s (immediate)
+        val fallbackLocal = tracker.peekForCalendarCommand(nowMs = now + 2_000L, isGoogleCloudCalendar = false)
+        assertFalse(fallbackLocal.fromVoiceDetector)
+        assertNull(fallbackLocal.timestampMs)
+        assertEquals(0, fallbackLocal.offsetSeconds)
+
+        // Active phone call must be ignored
+        now += 10_000L
+        assertNull(tracker.onRecordingStateChanged(isRecording = true, isPhoneCallActive = true))
+        now += 5_000L
+        tracker.onRecordingStateChanged(isRecording = false, isPhoneCallActive = false)
+
+        // Very long continuous recording (> 35 s) must also be rejected as non-command
+        now += 5_000L
+        tracker.onRecordingStateChanged(isRecording = true, isPhoneCallActive = false)
+        now += 45_000L
+        val duringLongCall = tracker.peekForCalendarCommand(nowMs = now, isGoogleCloudCalendar = true)
+        assertFalse(duringLongCall.fromVoiceDetector)
     }
 }
 

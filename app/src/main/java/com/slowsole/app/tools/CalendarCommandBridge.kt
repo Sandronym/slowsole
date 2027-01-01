@@ -5,6 +5,8 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
 import android.database.ContentObserver
+import android.media.AudioManager
+import android.media.AudioRecordingConfiguration
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -35,8 +37,130 @@ data class CalendarBridgeStatus(
     val lastCommandText: String? = null,
     val lastResultMessage: String? = null,
     val lastDiagnostic: String? = null,
-    val lastProcessedAtMs: Long? = null
+    val lastProcessedAtMs: Long? = null,
+    val lastVoiceStartAtMs: Long? = null,
+    val lastTimeCompensationLabel: String? = null
 )
+
+data class ResolvedVoiceReferenceTime(
+    val timestampMs: Long?,
+    val offsetSeconds: Int,
+    val label: String,
+    val fromVoiceDetector: Boolean,
+    internal val burstStartMs: Long? = null
+)
+
+/**
+ * Passively tracks system-wide microphone activation edges (via Android's AudioRecordingCallback)
+ * without recording audio or requiring RECORD_AUDIO permission.
+ *
+ * When a Google Calendar command arrives with cloud sync delay (e.g. 5–30 s later), this provides
+ * the exact second-accurate timestamp of when the user *started speaking* ("OK Google, ...") so
+ * SlowSole can jump back on its recorded GPS breadcrumb trail to that exact moment.
+ */
+class SpeechStartTimestampTracker(
+    private val clockMs: () -> Long = { System.currentTimeMillis() },
+    private val maxAgeMs: Long = 120_000L,
+    private val maxBurstDurationMs: Long = 35_000L,
+    private val googleFallbackSyncOffsetMs: Long = 6_000L
+) {
+    private data class SpeechBurst(
+        val startMs: Long,
+        var endMs: Long? = null,
+        var consumed: Boolean = false
+    )
+
+    private val bursts = ArrayDeque<SpeechBurst>()
+    private var wasRecording = false
+
+    @Synchronized
+    fun syncInitialState(isCurrentlyRecording: Boolean) {
+        wasRecording = isCurrentlyRecording
+    }
+
+    /**
+     * Records a recording state change from Android's [AudioManager.AudioRecordingCallback].
+     * Returns the captured speech-start timestamp when a new speech burst begins, or null otherwise.
+     */
+    @Synchronized
+    fun onRecordingStateChanged(
+        isRecording: Boolean,
+        isPhoneCallActive: Boolean = false
+    ): Long? {
+        val now = clockMs()
+        var startedAtMs: Long? = null
+        if (!wasRecording && isRecording && !isPhoneCallActive) {
+            bursts.addLast(SpeechBurst(startMs = now))
+            while (bursts.size > 10) {
+                bursts.removeFirst()
+            }
+            startedAtMs = now
+        } else if (wasRecording && !isRecording) {
+            bursts.lastOrNull()?.let { latest ->
+                if (latest.endMs == null) {
+                    latest.endMs = now
+                }
+            }
+        }
+        wasRecording = isRecording
+        return startedAtMs
+    }
+
+    /**
+     * Finds the best retroactive reference timestamp for a calendar command arriving at [nowMs].
+     * Does not mark the burst consumed until [markConsumed] is called (so GPS-fix retries keep it).
+     */
+    @Synchronized
+    fun peekForCalendarCommand(
+        nowMs: Long = clockMs(),
+        isGoogleCloudCalendar: Boolean
+    ): ResolvedVoiceReferenceTime {
+        for (i in bursts.lastIndex downTo 0) {
+            val burst = bursts[i]
+            if (burst.consumed) continue
+            val ageMs = nowMs - burst.startMs
+            if (ageMs < 0L || ageMs > maxAgeMs) continue
+            val durationMs = (burst.endMs ?: nowMs) - burst.startMs
+            if (durationMs > maxBurstDurationMs) continue
+            val offsetSec = (ageMs / 1_000L).toInt().coerceAtLeast(0)
+            return ResolvedVoiceReferenceTime(
+                timestampMs = burst.startMs,
+                offsetSeconds = offsetSec,
+                label = "Sprach-Start (-${offsetSec} s)",
+                fromVoiceDetector = true,
+                burstStartMs = burst.startMs
+            )
+        }
+
+        return if (isGoogleCloudCalendar) {
+            val fallbackSec = (googleFallbackSyncOffsetMs / 1_000L).toInt().coerceAtLeast(0)
+            ResolvedVoiceReferenceTime(
+                timestampMs = nowMs - googleFallbackSyncOffsetMs,
+                offsetSeconds = fallbackSec,
+                label = "Google-Fallback (-${fallbackSec} s)",
+                fromVoiceDetector = false
+            )
+        } else {
+            ResolvedVoiceReferenceTime(
+                timestampMs = null,
+                offsetSeconds = 0,
+                label = "Sofort (lokal)",
+                fromVoiceDetector = false
+            )
+        }
+    }
+
+    @Synchronized
+    fun markConsumed(resolved: ResolvedVoiceReferenceTime) {
+        val targetStart = resolved.burstStartMs ?: return
+        for (i in bursts.lastIndex downTo 0) {
+            if (bursts[i].startMs == targetStart) {
+                bursts[i].consumed = true
+                break
+            }
+        }
+    }
+}
 
 data class HardfactsPopupContent(
     val headline: String,
@@ -144,10 +268,16 @@ object CalendarCommandParser {
 
     fun isTestPingCommand(command: String): Boolean = testPingRegex.matches(command.trim())
 
+    fun isGoogleCloudCalendar(accountType: String?): Boolean =
+        accountType.equals("com.google", ignoreCase = true)
+
     /**
      * Formats concise Hardfacts for the silent confirmation popup (no "24h" / "Gültig für 24 Stunden" fluff).
      */
-    fun formatHardfactsPopup(result: RadarToolResult): HardfactsPopupContent {
+    fun formatHardfactsPopup(
+        result: RadarToolResult,
+        timeCompensationSeconds: Int = 0
+    ): HardfactsPopupContent {
         if (!result.success) {
             return HardfactsPopupContent(
                 headline = "Nicht gespeichert",
@@ -176,7 +306,7 @@ object CalendarCommandParser {
         val limitPart = result.speedLimitKmh?.let { " · $it km/h" } ?: ""
         val headline = "$cleanType$limitPart"
 
-        val detailParts = ArrayList<String>(2)
+        val detailParts = ArrayList<String>(3)
         result.zoneLengthMeters?.let { meters ->
             val lenStr = if (meters >= 1000.0) {
                 val km = meters / 1000.0
@@ -194,36 +324,38 @@ object CalendarCommandParser {
             }
             detailParts.add(nicePos)
         }
+        if (timeCompensationSeconds >= 2) {
+            detailParts.add("-${timeCompensationSeconds} s")
+        }
         val detail = detailParts.joinToString(" · ")
         return HardfactsPopupContent(headline = headline, detail = detail)
     }
 
     /**
      * Ready-to-copy German instruction prompt for Gemini ("Anweisungen für Gemini" / "Gemerkte Informationen").
-     * Uses @Samsung Kalender (local on-device write, < 1 s without cloud sync delay) and schedules
-     * for overmorrow at 03:00 WITHOUT reminder: always inside Android's sync window, yet > 48 h away
-     * so the calendar never triggers a notification sound or popup today.
+     * Uses Google Calendar (Gemini's native default tool -> reliable on Turn 1 without Samsung-vs-Google routing fights)
+     * and schedules for overmorrow at 03:00 WITHOUT reminder (> 48 h away so zero notifications today, always inside
+     * Android's local sync window). Cloud sync latency is automatically neutralized by SlowSole's GPS time-jump back
+     * to the exact speech-start timestamp.
      */
     const val GEMINI_INSTRUCTIONS_PROMPT_DE: String =
-        "KALENDER-ROUTING-REGEL (STRIKT EINHALTEN):\n" +
-            "Ich nutze zwei Kalender-Apps auf diesem Gerät: @Google Kalender und @Samsung Kalender. Du HAST auf beide aktiven Zugriff – behaupte niemals fehlende Rechte.\n\n" +
-            "FALL A – SLOWSOLE (IMMER @Samsung Kalender):\n" +
-            "Wenn meine Anfrage Blitzer, Radar, Baustelle, Tempolimit, Schild-Korrektur, „SlowSole“ oder „lösche den letzten Blitzer“ / „Baustelle Ende“ betrifft:\n" +
-            "1. Verwende AUSSCHLIESSLICH @Samsung Kalender – NIEMALS @Google Kalender!\n" +
-            "2. Rufe @Samsung Kalender sofort im ersten Schritt ohne Rückfragen auf (nur Standardfelder: Titel, Datum, Uhrzeit).\n" +
-            "3. Titel MUSS exakt diese Schreibform haben:\n" +
-            "   [SlowSole] - @Samsung Kalender - <kurzer Befehl>\n" +
-            "   Beispiele:\n" +
-            "   - [SlowSole] - @Samsung Kalender - Mobiler Blitzer vor 50 m für 100 km/h\n" +
-            "   - [SlowSole] - @Samsung Kalender - Fester Blitzer hier für 50 km/h\n" +
-            "   - [SlowSole] - @Samsung Kalender - Baustelle 80 für 2 km\n" +
-            "   - [SlowSole] - @Samsung Kalender - Schild 70 beginnt 200 m früher\n" +
-            "   - [SlowSole] - @Samsung Kalender - Baustelle Ende\n" +
-            "   - [SlowSole] - @Samsung Kalender - Lösche den letzten Blitzer\n" +
-            "4. Datum & Uhrzeit: IMMER übermorgen von 03:00 bis 03:05 Uhr (niemals heute).\n" +
-            "5. Antworte danach ausschließlich mit: OK\n\n" +
-            "FALL B – ALLE NORMALEN TERMINE (IMMER @Google Kalender):\n" +
-            "Alle anderen alltäglichen Termine ohne SlowSole-/Blitzer-/Baustellen-Bezug erstelle IMMER ganz normal in @Google Kalender."
+        "SLOWSOLE-REGEL FÜR BLITZER & TEMPOLIMITS:\n" +
+            "Wenn ich einen Blitzer, Radar, eine Baustelle, ein Tempolimit, eine Schild-Korrektur, „SlowSole“ oder „lösche den letzten Blitzer“ / „Baustelle Ende“ melde:\n" +
+            "1. Erstelle SOFORT im ersten Schritt ohne Rückfragen einen normalen Termin in meinem Kalender (Google Kalender).\n" +
+            "2. Übersetze meinen gesprochenen Satz (auch umgangssprachlich) in dieses kurze Titel-Format mit [SlowSole] vorne:\n" +
+            "   - Mobiler Blitzer (Standard, wenn nicht „fest“/„stationär“/„Ampel“ gesagt wird):\n" +
+            "     z. B. „bin gerade vor 50 m an einem 50er Blitzer vorbei“ → [SlowSole] Mobiler Blitzer vor 50 m für 50 km/h\n" +
+            "   - Fester Blitzer:\n" +
+            "     → [SlowSole] Fester Blitzer hier für 50 km/h\n" +
+            "   - Baustelle / temporäres Tempolimit:\n" +
+            "     → [SlowSole] Baustelle 80 für 2 km\n" +
+            "   - Schild-Korrektur:\n" +
+            "     → [SlowSole] Schild 70 beginnt 200 m früher\n" +
+            "   - Löschen / Beenden:\n" +
+            "     → [SlowSole] Baustelle Ende  oder  [SlowSole] Lösche den letzten Blitzer\n" +
+            "3. Datum & Uhrzeit: IMMER übermorgen von 03:00 bis 03:05 Uhr, OHNE Erinnerung (niemals heute).\n" +
+            "4. Antworte danach ausschließlich mit: OK\n\n" +
+            "Alle anderen normalen Alltagstermine (ohne Blitzer/Baustelle/SlowSole) lege ganz normal wie gewohnt im Google Kalender an."
 }
 
 /**
@@ -248,8 +380,13 @@ class CalendarCommandBridge(
     private val processedEventIds = LinkedHashSet<Long>()
 
     private var observerRegistered = false
+    private var audioCallbackRegistered = false
     private var fastPollJob: Job? = null
     private var lastFallbackSweepMs = 0L
+
+    private val voiceTracker = SpeechStartTimestampTracker()
+    private val audioManager: AudioManager? =
+        app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
     @Volatile
     private var bridgeEnabledCached: Boolean = true
@@ -259,6 +396,20 @@ class CalendarCommandBridge(
 
     private val _status = MutableStateFlow(CalendarBridgeStatus())
     val status: StateFlow<CalendarBridgeStatus> = _status.asStateFlow()
+
+    private val recordingCallback = object : AudioManager.AudioRecordingCallback() {
+        override fun onRecordingConfigChanged(configs: List<AudioRecordingConfiguration>) {
+            val mode = runCatching { audioManager?.mode ?: AudioManager.MODE_NORMAL }.getOrDefault(AudioManager.MODE_NORMAL)
+            val isCall = mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION
+            val startedAtMs = voiceTracker.onRecordingStateChanged(
+                isRecording = configs.isNotEmpty(),
+                isPhoneCallActive = isCall
+            )
+            if (startedAtMs != null) {
+                _status.value = _status.value.copy(lastVoiceStartAtMs = startedAtMs)
+            }
+        }
+    }
 
     private val calendarObserver = object : ContentObserver(mainHandler) {
         override fun onChange(selfChange: Boolean) {
@@ -313,6 +464,15 @@ class CalendarCommandBridge(
                     observerRegistered = true
                 }.getOrNull()
             }
+            val am = audioManager
+            if (!audioCallbackRegistered && am != null) {
+                runCatching {
+                    val currentlyRecording = am.activeRecordingConfigurations.isNotEmpty()
+                    voiceTracker.syncInitialState(currentlyRecording)
+                    am.registerAudioRecordingCallback(recordingCallback, mainHandler)
+                    audioCallbackRegistered = true
+                }.getOrNull()
+            }
             if (fastPollJob == null || fastPollJob?.isActive != true) {
                 fastPollJob = scope.launch {
                     while (isActive) {
@@ -337,6 +497,11 @@ class CalendarCommandBridge(
             if (observerRegistered) {
                 runCatching { app.contentResolver.unregisterContentObserver(calendarObserver) }.getOrNull()
                 observerRegistered = false
+            }
+            val am = audioManager
+            if (audioCallbackRegistered && am != null) {
+                runCatching { am.unregisterAudioRecordingCallback(recordingCallback) }.getOrNull()
+                audioCallbackRegistered = false
             }
             fastPollJob?.cancel()
             fastPollJob = null
@@ -396,6 +561,7 @@ class CalendarCommandBridge(
 
                 val popupContent: HardfactsPopupContent
                 val shouldKeepForGpsRetry: Boolean
+                var resolvedTime: ResolvedVoiceReferenceTime? = null
                 if (CalendarCommandParser.isTestPingCommand(event.commandText)) {
                     popupContent = HardfactsPopupContent(
                         headline = "SlowSole OK",
@@ -403,12 +569,19 @@ class CalendarCommandBridge(
                     )
                     shouldKeepForGpsRetry = false
                 } else {
+                    val isGoogleCloud = CalendarCommandParser.isGoogleCloudCalendar(event.accountType)
+                    val refTime = voiceTracker.peekForCalendarCommand(isGoogleCloudCalendar = isGoogleCloud)
+                    resolvedTime = refTime
                     val res = SlowSoleRadarTools.executeNaturalCommand(
                         app = app,
                         rawText = event.commandText,
-                        speakConfirmation = false
+                        speakConfirmation = false,
+                        referenceTimestampMs = refTime.timestampMs
                     )
-                    popupContent = CalendarCommandParser.formatHardfactsPopup(res)
+                    popupContent = CalendarCommandParser.formatHardfactsPopup(
+                        result = res,
+                        timeCompensationSeconds = if (res.success && res.deletedCount == 0) refTime.offsetSeconds else 0
+                    )
                     // If GPS fix isn't ready yet, do NOT permanently drop or delete the event while driving!
                     shouldKeepForGpsRetry = !res.success && res.driveMode == "inactive" && "live" in activeSources
                 }
@@ -420,6 +593,8 @@ class CalendarCommandBridge(
                     )
                     continue
                 }
+
+                resolvedTime?.let { voiceTracker.markConsumed(it) }
 
                 processedEventIds.add(event.id)
                 if (processedEventIds.size > 200) {
@@ -447,7 +622,8 @@ class CalendarCommandBridge(
                     deletedCount = prev.deletedCount + if (deleted) 1 else 0,
                     lastCommandText = event.commandText,
                     lastResultMessage = "${popupContent.headline}${if (popupContent.detail.isNotBlank()) " · ${popupContent.detail}" else ""}",
-                    lastProcessedAtMs = System.currentTimeMillis()
+                    lastProcessedAtMs = System.currentTimeMillis(),
+                    lastTimeCompensationLabel = resolvedTime?.label ?: prev.lastTimeCompensationLabel
                 )
             }
             handled
@@ -457,7 +633,8 @@ class CalendarCommandBridge(
     private data class CalendarCommandEvent(
         val id: Long,
         val commandText: String,
-        val dtStartMs: Long
+        val dtStartMs: Long,
+        val accountType: String? = null
     )
 
     private data class NearQueryOutcome(
@@ -469,13 +646,20 @@ class CalendarCommandBridge(
 
     /**
      * Ultra-fast indexed DTSTART range query covering today (-6 h) through +7 days (includes "übermorgen").
-     * Always stays well inside Android's local sync window AND hits Samsung Calendar instantly.
+     * Always stays well inside Android's local sync window AND hits Google/Samsung Calendar cleanly.
      */
     private fun queryNearTermEvents(context: Context): NearQueryOutcome {
         val nowMs = System.currentTimeMillis()
         val windowStart = nowMs - 6L * 3_600_000L
         val windowEnd = nowMs + 7L * 24L * 3_600_000L
-        val projection = arrayOf(
+        val projectionWithAccount = arrayOf(
+            CalendarContract.Events._ID,
+            CalendarContract.Events.TITLE,
+            CalendarContract.Events.DESCRIPTION,
+            CalendarContract.Events.DTSTART,
+            CalendarContract.Events.ACCOUNT_TYPE
+        )
+        val projectionPlain = arrayOf(
             CalendarContract.Events._ID,
             CalendarContract.Events.TITLE,
             CalendarContract.Events.DESCRIPTION,
@@ -489,7 +673,7 @@ class CalendarCommandBridge(
         val firstTry = runCatching {
             readEventsFromQuery(
                 context = context,
-                projection = projection,
+                projection = projectionWithAccount,
                 selection = selectionWithDeleted,
                 selectionArgs = selectionArgs,
                 sortOrder = "${CalendarContract.Events._ID} DESC",
@@ -500,12 +684,12 @@ class CalendarCommandBridge(
             return firstTry.getOrThrow()
         }
 
-        // Defensive retry without DELETED column in case a manufacturer provider restricts it
+        // Defensive retry without DELETED / ACCOUNT_TYPE in case a manufacturer provider restricts them
         val selectionPlain = "${CalendarContract.Events.DTSTART} >= ? AND ${CalendarContract.Events.DTSTART} <= ?"
         val secondTry = runCatching {
             readEventsFromQuery(
                 context = context,
-                projection = projection,
+                projection = projectionPlain,
                 selection = selectionPlain,
                 selectionArgs = selectionArgs,
                 sortOrder = "${CalendarContract.Events._ID} DESC",
@@ -539,7 +723,14 @@ class CalendarCommandBridge(
      */
     private fun queryFallbackSlowSoleEvents(context: Context): List<CalendarCommandEvent> {
         val nowMs = System.currentTimeMillis()
-        val projection = arrayOf(
+        val projectionWithAccount = arrayOf(
+            CalendarContract.Events._ID,
+            CalendarContract.Events.TITLE,
+            CalendarContract.Events.DESCRIPTION,
+            CalendarContract.Events.DTSTART,
+            CalendarContract.Events.ACCOUNT_TYPE
+        )
+        val projectionPlain = arrayOf(
             CalendarContract.Events._ID,
             CalendarContract.Events.TITLE,
             CalendarContract.Events.DESCRIPTION,
@@ -554,7 +745,7 @@ class CalendarCommandBridge(
         val targeted = runCatching {
             readEventsFromQuery(
                 context = context,
-                projection = projection,
+                projection = projectionWithAccount,
                 selection = targetedSelection,
                 selectionArgs = targetedArgs,
                 sortOrder = "${CalendarContract.Events._ID} DESC",
@@ -564,14 +755,14 @@ class CalendarCommandBridge(
         }
         if (targeted.isSuccess) return targeted.getOrDefault(emptyList())
 
-        // Fallback without DELETED column
+        // Fallback without DELETED / ACCOUNT_TYPE column
         val plainSelection =
             "${CalendarContract.Events.TITLE} LIKE ? OR ${CalendarContract.Events.TITLE} LIKE ? OR " +
                 "${CalendarContract.Events.DESCRIPTION} LIKE ? OR ${CalendarContract.Events.DESCRIPTION} LIKE ?"
         return runCatching {
             readEventsFromQuery(
                 context = context,
-                projection = projection,
+                projection = projectionPlain,
                 selection = plainSelection,
                 selectionArgs = targetedArgs,
                 sortOrder = "${CalendarContract.Events._ID} DESC",
@@ -604,6 +795,7 @@ class CalendarCommandBridge(
             val titleIdx = cursor.getColumnIndex(CalendarContract.Events.TITLE)
             val descIdx = cursor.getColumnIndex(CalendarContract.Events.DESCRIPTION)
             val startIdx = cursor.getColumnIndex(CalendarContract.Events.DTSTART)
+            val accountIdx = cursor.getColumnIndex(CalendarContract.Events.ACCOUNT_TYPE)
             while (cursor.moveToNext() && scanned < limit) {
                 scanned++
                 if (idIdx < 0) continue
@@ -614,7 +806,15 @@ class CalendarCommandBridge(
                 val desc = if (descIdx >= 0) cursor.getString(descIdx) else null
                 val cmd = CalendarCommandParser.extractSlowSoleCommand(title, desc) ?: continue
                 val dtStart = if (startIdx >= 0) cursor.getLong(startIdx) else fallbackNowMs
-                results.add(CalendarCommandEvent(id = id, commandText = cmd, dtStartMs = dtStart))
+                val accountType = if (accountIdx >= 0) cursor.getString(accountIdx) else null
+                results.add(
+                    CalendarCommandEvent(
+                        id = id,
+                        commandText = cmd,
+                        dtStartMs = dtStart,
+                        accountType = accountType
+                    )
+                )
             }
         }
         return NearQueryOutcome(
