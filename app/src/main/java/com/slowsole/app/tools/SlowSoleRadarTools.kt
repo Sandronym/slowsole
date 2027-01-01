@@ -1,6 +1,12 @@
 package com.slowsole.app.tools
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+import com.google.android.gms.location.LocationServices
 import com.slowsole.app.SlowSoleApplication
+import com.slowsole.app.domain.model.GeoPoint
 import com.slowsole.app.domain.model.RadarSource
 import com.slowsole.app.domain.model.RadarType
 import com.slowsole.app.domain.model.SpeedLimitZone
@@ -12,7 +18,10 @@ import com.slowsole.app.domain.voice.RadarPlacementOffset
 import com.slowsole.app.service.LiveRadarReporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 
 /**
@@ -368,8 +377,7 @@ object SlowSoleRadarTools {
                     }
 
                     parsed.isSpeedZoneReport -> {
-                        val latest = app.liveBreadcrumbBuffer.latest()
-                            ?: app.drivingStateHolder.state.value.currentLocation
+                        val latest = resolveLiveOrLastKnownLocation(app)
                         if (latest == null) {
                             RadarToolResult(
                                 success = false,
@@ -413,8 +421,7 @@ object SlowSoleRadarTools {
                     }
 
                     else -> {
-                        val latest = app.liveBreadcrumbBuffer.latest()
-                            ?: app.drivingStateHolder.state.value.currentLocation
+                        val latest = resolveLiveOrLastKnownLocation(app)
                         if (latest == null) {
                             RadarToolResult(
                                 success = false,
@@ -452,6 +459,41 @@ object SlowSoleRadarTools {
             app.alertAudioPlayer.speakGerman(result.messageDe, settings.audioOutputMode)
         }
         return result
+    }
+
+    /**
+     * Resolves the freshest live GPS fix, falling back to Android's cached FusedLocation lastLocation
+     * (fast, < 20 ms) so reports right after drive start or while SlowSole is open never stall.
+     */
+    @SuppressLint("MissingPermission")
+    private suspend fun resolveLiveOrLastKnownLocation(app: SlowSoleApplication): GeoPoint? {
+        app.liveBreadcrumbBuffer.latest()?.let { return it }
+        app.drivingStateHolder.state.value.currentLocation?.let { return it }
+        val hasPerm = ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!hasPerm) return null
+        return withTimeoutOrNull(1_200L) {
+            suspendCancellableCoroutine<GeoPoint?> { cont ->
+                runCatching {
+                    LocationServices.getFusedLocationProviderClient(app).lastLocation
+                        .addOnSuccessListener { loc ->
+                            val pt = loc?.let {
+                                GeoPoint(
+                                    latitude = it.latitude,
+                                    longitude = it.longitude,
+                                    bearingDegrees = if (it.hasBearing()) it.bearing else null,
+                                    speedKmh = if (it.hasSpeed()) (it.speed * 3.6f).coerceAtLeast(0f) else 0f,
+                                    timestampMs = it.time.takeIf { t -> t > 0L } ?: System.currentTimeMillis()
+                                )
+                            }
+                            if (cont.isActive) cont.resume(pt)
+                        }
+                        .addOnFailureListener { if (cont.isActive) cont.resume(null) }
+                }.onFailure { if (cont.isActive) cont.resume(null) }
+            }
+        }
     }
 
     private fun formatPlacementDe(placement: RadarPlacementOffset): String = when (placement) {

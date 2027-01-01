@@ -97,7 +97,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        (application as SlowSoleApplication).overlayManager.setAppVisible(true)
+        val app = application as SlowSoleApplication
+        app.overlayManager.setAppVisible(true)
+        app.calendarCommandBridge.start("ui")
     }
 
     override fun onResume() {
@@ -106,7 +108,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        (application as SlowSoleApplication).overlayManager.setAppVisible(false)
+        val app = application as SlowSoleApplication
+        app.overlayManager.setAppVisible(false)
+        app.calendarCommandBridge.stop("ui")
         super.onStop()
     }
 

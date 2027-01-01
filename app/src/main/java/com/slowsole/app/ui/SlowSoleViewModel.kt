@@ -233,11 +233,15 @@ class SlowSoleViewModel(application: Application) : AndroidViewModel(application
 
     fun scanCalendarBridgeNow() {
         viewModelScope.launch {
-            val handled = app.calendarCommandBridge.scanAndConsumePendingEvents()
+            val handled = app.calendarCommandBridge.scanAndConsumePendingEvents(
+                includeFallbackSweep = true,
+                manualTrigger = true
+            )
+            val diag = app.calendarCommandBridge.status.value.lastDiagnostic
             _snackbarMessage.value = if (handled > 0) {
                 "$handled [SlowSole]-Kalenderbefehl(e) verarbeitet"
             } else {
-                "Keine neuen [SlowSole]-Termine im Kalender gefunden"
+                diag ?: "Keine neuen [SlowSole]-Termine im Kalender gefunden"
             }
         }
     }

@@ -23,6 +23,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 data class CalendarBridgeStatus(
@@ -55,15 +56,19 @@ object CalendarCommandParser {
     const val TARGET_DAY_WINDOW_END_MS: Long = TARGET_DAY_EPOCH_UTC_MS + 38L * 3_600_000L
 
     private val titlePrefixRegex = Regex(
-        """^\s*(?:\[\s*slow\s*sole\s*\]|slow\s*sole\s*[:\-–—])\s*(.*)$""",
+        """^[\s"'„“‚‘•\-*]*?(?:\[\s*slow\s*sole\s*\]|slow\s*sole\s*[:\-–—])\s*(.*)$""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+    )
+    private val inlineTagRegex = Regex(
+        """(?:\[\s*slow\s*sole\s*\]|slow\s*sole\s*[:\-–—])\s*(.+)$""",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
     )
     private val looseTitlePrefixRegex = Regex(
-        """^\s*slow\s*sole\s+(.+)$""",
+        """^[\s"'„“‚‘•\-*]*?slow\s*sole\s+(.+)$""",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
     )
     private val bareTagOnlyRegex = Regex(
-        """^\s*(?:\[\s*slow\s*sole\s*\]|slow\s*sole)\s*$""",
+        """^[\s"'„“‚‘•\-*]*?(?:\[\s*slow\s*sole\s*\]|slow\s*sole)[\s"'„“‚‘]*$""",
         RegexOption.IGNORE_CASE
     )
     private val testPingRegex = Regex(
@@ -76,17 +81,21 @@ object CalendarCommandParser {
      * with `[SlowSole]` or `SlowSole:` / `SlowSole ...`. Normal private calendar events always return null.
      */
     fun extractSlowSoleCommand(title: String?, description: String? = null): String? {
-        val cleanTitle = title?.trim().orEmpty()
+        val cleanTitle = title?.trim()?.trim('"', '\'', '„', '“', '‚', '‘')?.trim().orEmpty()
         val cleanDesc = description?.trim().orEmpty()
 
         if (cleanTitle.isNotEmpty()) {
             titlePrefixRegex.matchEntire(cleanTitle)?.let { match ->
-                val payload = match.groupValues[1].trim()
+                val payload = match.groupValues[1].trim().trim('"', '\'', '„', '“')
                 if (payload.isNotEmpty()) return payload.take(300)
                 if (cleanDesc.isNotEmpty()) return cleanDesc.lines().firstOrNull { it.isNotBlank() }?.trim()?.take(300)
             }
             looseTitlePrefixRegex.matchEntire(cleanTitle)?.let { match ->
-                val payload = match.groupValues[1].trim()
+                val payload = match.groupValues[1].trim().trim('"', '\'', '„', '“')
+                if (payload.isNotEmpty()) return payload.take(300)
+            }
+            inlineTagRegex.find(cleanTitle)?.let { match ->
+                val payload = match.groupValues[1].trim().trim('"', '\'', '„', '“')
                 if (payload.isNotEmpty()) return payload.take(300)
             }
             if (bareTagOnlyRegex.matches(cleanTitle) && cleanDesc.isNotEmpty()) {
@@ -95,8 +104,8 @@ object CalendarCommandParser {
         }
 
         if (cleanDesc.isNotEmpty()) {
-            titlePrefixRegex.matchEntire(cleanDesc)?.let { match ->
-                val payload = match.groupValues[1].trim()
+            inlineTagRegex.find(cleanDesc)?.let { match ->
+                val payload = match.groupValues[1].trim().trim('"', '\'', '„', '“')
                 if (payload.isNotEmpty()) return payload.take(300)
             }
         }
@@ -278,6 +287,7 @@ class CalendarCommandBridge(
             val modeLabel = when {
                 "live" in activeSources -> "Aktiv · 1-Sek.-Raster (Live-Fahrt)"
                 "demo" in activeSources -> "Aktiv · 1-Sek.-Raster (Demo)"
+                "ui" in activeSources -> "Aktiv · 1-Sek.-Raster (App offen)"
                 else -> "Aktiv"
             }
             _status.value = _status.value.copy(
@@ -298,90 +308,111 @@ class CalendarCommandBridge(
         }
     }
 
-    suspend fun scanAndConsumePendingEvents(includeFallbackSweep: Boolean = true): Int = scanMutex.withLock {
-        if (!bridgeEnabledCached) return@withLock 0
-        if (!hasCalendarReadPermission(app)) return@withLock 0
-
-        synchronized(activeSources) {
-            if (activeSources.isNotEmpty() && !observerRegistered) {
-                refreshObserverLocked()
-            }
-        }
-
-        // 1) Hot path: indexed near-term lookup (today .. +5 days, covers "übermorgen" & stays inside Android sync window)
-        val (nearCandidates, scannedNear, nearError) = queryNearTermEvents(app)
-        var candidates = nearCandidates
-
-        // 2) Secondary fallback sweep (catches any off-date [SlowSole] event e.g. from older 2030 prompt)
-        if (candidates.isEmpty() && includeFallbackSweep) {
-            lastFallbackSweepMs = System.currentTimeMillis()
-            candidates = queryFallbackSlowSoleEvents(app)
-        }
-
-        if (includeFallbackSweep || candidates.isNotEmpty() || nearError != null) {
-            val calCount = countVisibleCalendars(app)
-            val diag = if (nearError != null) {
-                "Kalender-Fehler: $nearError"
-            } else {
-                "$calCount Kalender sichtbar · $scannedNear Termine im 5-Tage-Fenster · ${candidates.size} [SlowSole]"
-            }
-            _status.value = _status.value.copy(lastDiagnostic = diag)
-        }
-
-        if (candidates.isEmpty()) return@withLock 0
-
-        var handled = 0
-        val canWrite = hasCalendarWritePermission(app)
-        for (event in candidates) {
-            if (!processedEventIds.add(event.id)) continue
-            if (processedEventIds.size > 200) {
-                val oldest = processedEventIds.firstOrNull()
-                if (oldest != null) processedEventIds.remove(oldest)
+    suspend fun scanAndConsumePendingEvents(
+        includeFallbackSweep: Boolean = true,
+        manualTrigger: Boolean = false
+    ): Int = withContext(Dispatchers.IO) {
+        scanMutex.withLock {
+            if (!bridgeEnabledCached) return@withLock 0
+            if (!hasCalendarReadPermission(app)) {
+                _status.value = _status.value.copy(lastDiagnostic = "Kalender-Berechtigung fehlt")
+                return@withLock 0
             }
 
-            // Execute IMMEDIATELY first while GPS position is freshest (zero TTS!)
-            val popupContent: HardfactsPopupContent
-            val resultMsg: String
-            if (CalendarCommandParser.isTestPingCommand(event.commandText)) {
-                resultMsg = "Kalender-Brücke aktiv"
-                popupContent = HardfactsPopupContent(
-                    headline = "SlowSole OK",
-                    detail = "Kalender-Brücke aktiv"
+            synchronized(activeSources) {
+                if (activeSources.isNotEmpty() && !observerRegistered) {
+                    refreshObserverLocked()
+                }
+            }
+
+            // 1) Hot path: indexed near-term lookup (today -6h .. +7 days)
+            val (nearCandidates, scannedNear, nearError, sampleTitle) = queryNearTermEvents(app)
+            var candidates = nearCandidates
+
+            // 2) Secondary fallback sweep (catches any off-date [SlowSole] event e.g. from older 2030 prompt)
+            if (candidates.isEmpty() && (includeFallbackSweep || manualTrigger)) {
+                lastFallbackSweepMs = System.currentTimeMillis()
+                candidates = queryFallbackSlowSoleEvents(app)
+            }
+
+            if (manualTrigger || includeFallbackSweep || candidates.isNotEmpty() || nearError != null) {
+                val calCount = countVisibleCalendars(app)
+                val diag = when {
+                    nearError != null -> "Kalender-Fehler: $nearError"
+                    candidates.isNotEmpty() -> "$calCount Kalender · ${candidates.size} [SlowSole] gefunden"
+                    !sampleTitle.isNullOrBlank() ->
+                        "$calCount Kalender · $scannedNear Termine (7 Tage) · 0 [SlowSole] · letzter: „${sampleTitle.take(26)}“"
+                    else ->
+                        "$calCount Kalender · $scannedNear Termine (7 Tage) · 0 [SlowSole]"
+                }
+                _status.value = _status.value.copy(lastDiagnostic = diag)
+            }
+
+            if (candidates.isEmpty()) return@withLock 0
+
+            var handled = 0
+            val canWrite = hasCalendarWritePermission(app)
+            for (event in candidates) {
+                if (event.id in processedEventIds) continue
+
+                val popupContent: HardfactsPopupContent
+                val shouldKeepForGpsRetry: Boolean
+                if (CalendarCommandParser.isTestPingCommand(event.commandText)) {
+                    popupContent = HardfactsPopupContent(
+                        headline = "SlowSole OK",
+                        detail = "Kalender-Brücke aktiv"
+                    )
+                    shouldKeepForGpsRetry = false
+                } else {
+                    val res = SlowSoleRadarTools.executeNaturalCommand(
+                        app = app,
+                        rawText = event.commandText,
+                        speakConfirmation = false
+                    )
+                    popupContent = CalendarCommandParser.formatHardfactsPopup(res)
+                    // If GPS fix isn't ready yet, do NOT permanently drop or delete the event while driving!
+                    shouldKeepForGpsRetry = !res.success && res.driveMode == "inactive" && "live" in activeSources
+                }
+
+                if (shouldKeepForGpsRetry) {
+                    _status.value = _status.value.copy(
+                        lastCommandText = event.commandText,
+                        lastResultMessage = "Wartet auf GPS-Fix…"
+                    )
+                    continue
+                }
+
+                processedEventIds.add(event.id)
+                if (processedEventIds.size > 200) {
+                    val oldest = processedEventIds.firstOrNull()
+                    if (oldest != null) processedEventIds.remove(oldest)
+                }
+
+                // Show brief Hardfacts popup immediately (silent, no TTS)
+                app.overlayManager.showHardfactsPopup(
+                    headline = popupContent.headline,
+                    detail = popupContent.detail,
+                    isError = popupContent.isError
                 )
-            } else {
-                val res = SlowSoleRadarTools.executeNaturalCommand(
-                    app = app,
-                    rawText = event.commandText,
-                    speakConfirmation = false
+
+                // Purge reminders & delete helper event immediately
+                var deleted = false
+                if (autoDeleteCached && canWrite) {
+                    deleted = deleteCalendarEvent(app, event.id)
+                }
+
+                handled++
+                val prev = _status.value
+                _status.value = prev.copy(
+                    processedCount = prev.processedCount + 1,
+                    deletedCount = prev.deletedCount + if (deleted) 1 else 0,
+                    lastCommandText = event.commandText,
+                    lastResultMessage = "${popupContent.headline}${if (popupContent.detail.isNotBlank()) " · ${popupContent.detail}" else ""}",
+                    lastProcessedAtMs = System.currentTimeMillis()
                 )
-                resultMsg = res.messageDe
-                popupContent = CalendarCommandParser.formatHardfactsPopup(res)
             }
-
-            // Show brief Hardfacts popup immediately (silent, no TTS)
-            app.overlayManager.showHardfactsPopup(
-                headline = popupContent.headline,
-                detail = popupContent.detail,
-                isError = popupContent.isError
-            )
-
-            // Purge reminders & delete helper event immediately
-            var deleted = false
-            if (autoDeleteCached && canWrite) {
-                deleted = deleteCalendarEvent(app, event.id)
-            }
-
-            handled++
-            val prev = _status.value
-            _status.value = prev.copy(
-                processedCount = prev.processedCount + 1,
-                deletedCount = prev.deletedCount + if (deleted) 1 else 0,
-                lastCommandText = event.commandText,
-                lastResultMessage = "${popupContent.headline}${if (popupContent.detail.isNotBlank()) " · ${popupContent.detail}" else ""}",
-                lastProcessedAtMs = System.currentTimeMillis()
-            )
+            handled
         }
-        handled
     }
 
     private data class CalendarCommandEvent(
@@ -393,17 +424,18 @@ class CalendarCommandBridge(
     private data class NearQueryOutcome(
         val events: List<CalendarCommandEvent>,
         val scannedRows: Int,
-        val errorMessage: String?
+        val errorMessage: String?,
+        val sampleTitle: String? = null
     )
 
     /**
-     * Ultra-fast indexed DTSTART range query covering today (-2 h) through +5 days (includes "übermorgen").
-     * Always stays well inside Google Calendar's 1-year Android sync window AND hits Samsung Calendar instantly.
+     * Ultra-fast indexed DTSTART range query covering today (-6 h) through +7 days (includes "übermorgen").
+     * Always stays well inside Android's local sync window AND hits Samsung Calendar instantly.
      */
     private fun queryNearTermEvents(context: Context): NearQueryOutcome {
         val nowMs = System.currentTimeMillis()
-        val windowStart = nowMs - 2L * 3_600_000L
-        val windowEnd = nowMs + 5L * 24L * 3_600_000L
+        val windowStart = nowMs - 6L * 3_600_000L
+        val windowEnd = nowMs + 7L * 24L * 3_600_000L
         val projection = arrayOf(
             CalendarContract.Events._ID,
             CalendarContract.Events.TITLE,
@@ -426,8 +458,7 @@ class CalendarCommandBridge(
             )
         }
         if (firstTry.isSuccess) {
-            val (events, rows) = firstTry.getOrThrow()
-            return NearQueryOutcome(events = events, scannedRows = rows, errorMessage = null)
+            return firstTry.getOrThrow()
         }
 
         // Defensive retry without DELETED column in case a manufacturer provider restricts it
@@ -443,7 +474,7 @@ class CalendarCommandBridge(
             )
         }
         return secondTry.fold(
-            onSuccess = { (events, rows) -> NearQueryOutcome(events = events, scannedRows = rows, errorMessage = null) },
+            onSuccess = { it },
             onFailure = { err ->
                 NearQueryOutcome(
                     events = emptyList(),
@@ -465,7 +496,7 @@ class CalendarCommandBridge(
     }.getOrDefault(0)
 
     /**
-     * Secondary fallback sweep for any `[SlowSole]` event Gemini might have placed outside the 5-day window.
+     * Secondary fallback sweep for any `[SlowSole]` event Gemini might have placed outside the 7-day window.
      */
     private fun queryFallbackSlowSoleEvents(context: Context): List<CalendarCommandEvent> {
         val nowMs = System.currentTimeMillis()
@@ -490,7 +521,7 @@ class CalendarCommandBridge(
                 sortOrder = "${CalendarContract.Events._ID} DESC",
                 fallbackNowMs = nowMs,
                 limit = 20
-            ).first
+            ).events
         }
         if (targeted.isSuccess) return targeted.getOrDefault(emptyList())
 
@@ -507,7 +538,7 @@ class CalendarCommandBridge(
                 sortOrder = "${CalendarContract.Events._ID} DESC",
                 fallbackNowMs = nowMs,
                 limit = 20
-            ).first
+            ).events
         }.getOrDefault(emptyList())
     }
 
@@ -519,9 +550,10 @@ class CalendarCommandBridge(
         sortOrder: String,
         fallbackNowMs: Long,
         limit: Int = Int.MAX_VALUE
-    ): Pair<List<CalendarCommandEvent>, Int> {
+    ): NearQueryOutcome {
         val results = ArrayList<CalendarCommandEvent>()
         var scanned = 0
+        var firstTitle: String? = null
         context.contentResolver.query(
             CalendarContract.Events.CONTENT_URI,
             projection,
@@ -537,15 +569,21 @@ class CalendarCommandBridge(
                 scanned++
                 if (idIdx < 0) continue
                 val id = cursor.getLong(idIdx)
-                if (id in processedEventIds) continue
                 val title = if (titleIdx >= 0) cursor.getString(titleIdx) else null
+                if (firstTitle == null && !title.isNullOrBlank()) firstTitle = title.trim()
+                if (id in processedEventIds) continue
                 val desc = if (descIdx >= 0) cursor.getString(descIdx) else null
                 val cmd = CalendarCommandParser.extractSlowSoleCommand(title, desc) ?: continue
                 val dtStart = if (startIdx >= 0) cursor.getLong(startIdx) else fallbackNowMs
                 results.add(CalendarCommandEvent(id = id, commandText = cmd, dtStartMs = dtStart))
             }
         }
-        return results to scanned
+        return NearQueryOutcome(
+            events = results,
+            scannedRows = scanned,
+            errorMessage = null,
+            sampleTitle = firstTitle
+        )
     }
 
     private fun deleteCalendarEvent(context: Context, eventId: Long): Boolean {
