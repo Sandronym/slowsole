@@ -68,8 +68,12 @@ object CalendarCommandParser {
         """^[\s"'„“‚‘•\-*]*?slow\s*sole\s+(.+)$""",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
     )
+    private val samsungCalendarTagRegex = Regex(
+        """^[\s\-–—:•|]*@?samsung\s*kalender[\s\-–—:•|]*""",
+        RegexOption.IGNORE_CASE
+    )
     private val bareTagOnlyRegex = Regex(
-        """^[\s"'„“‚‘•\-*]*?(?:\[\s*slow\s*sole\s*\]|slow\s*sole)[\s"'„“‚‘]*$""",
+        """^[\s"'„“‚‘•\-*]*?(?:\[\s*slow\s*sole\s*\]|slow\s*sole)[\s"'„“‚‘\-–—]*(?:@?samsung\s*kalender[\s"'„“‚‘\-–—]*)?$""",
         RegexOption.IGNORE_CASE
     )
     private val testPingRegex = Regex(
@@ -77,9 +81,17 @@ object CalendarCommandParser {
         RegexOption.IGNORE_CASE
     )
 
+    private fun cleanExtractedPayload(raw: String): String {
+        var cleaned = raw.trim().trim('"', '\'', '„', '“', '‚', '‘').trim()
+        cleaned = samsungCalendarTagRegex.replace(cleaned, "").trim()
+        cleaned = cleaned.trimStart('-', '–', '—', ':', '|', '•').trim()
+        return cleaned.take(300)
+    }
+
     /**
      * Extracts the SlowSole command from a calendar event title/description ONLY if explicitly tagged
-     * with `[SlowSole]` or `SlowSole:` / `SlowSole ...`. Normal private calendar events always return null.
+     * with `[SlowSole]` / `SlowSole:` (with optional `- @Samsung Kalender -` routing tag) or if it is
+     * an unambiguous SlowSole radar/speed-zone command. Normal private calendar events always return null.
      */
     fun extractSlowSoleCommand(title: String?, description: String? = null): String? {
         val cleanTitle = title?.trim()?.trim('"', '\'', '„', '“', '‚', '‘')?.trim().orEmpty()
@@ -87,27 +99,31 @@ object CalendarCommandParser {
 
         if (cleanTitle.isNotEmpty()) {
             titlePrefixRegex.matchEntire(cleanTitle)?.let { match ->
-                val payload = match.groupValues[1].trim().trim('"', '\'', '„', '“')
-                if (payload.isNotEmpty()) return payload.take(300)
-                if (cleanDesc.isNotEmpty()) return cleanDesc.lines().firstOrNull { it.isNotBlank() }?.trim()?.take(300)
+                val payload = cleanExtractedPayload(match.groupValues[1])
+                if (payload.isNotEmpty()) return payload
+                if (cleanDesc.isNotEmpty()) {
+                    val descLine = cleanDesc.lines().firstOrNull { it.isNotBlank() }?.let { cleanExtractedPayload(it) }
+                    if (!descLine.isNullOrEmpty()) return descLine
+                }
             }
             looseTitlePrefixRegex.matchEntire(cleanTitle)?.let { match ->
-                val payload = match.groupValues[1].trim().trim('"', '\'', '„', '“')
-                if (payload.isNotEmpty()) return payload.take(300)
+                val payload = cleanExtractedPayload(match.groupValues[1])
+                if (payload.isNotEmpty()) return payload
             }
             inlineTagRegex.find(cleanTitle)?.let { match ->
-                val payload = match.groupValues[1].trim().trim('"', '\'', '„', '“')
-                if (payload.isNotEmpty()) return payload.take(300)
+                val payload = cleanExtractedPayload(match.groupValues[1])
+                if (payload.isNotEmpty()) return payload
             }
             if (bareTagOnlyRegex.matches(cleanTitle) && cleanDesc.isNotEmpty()) {
-                return cleanDesc.lines().firstOrNull { it.isNotBlank() }?.trim()?.take(300)
+                val descLine = cleanDesc.lines().firstOrNull { it.isNotBlank() }?.let { cleanExtractedPayload(it) }
+                if (!descLine.isNullOrEmpty()) return descLine
             }
         }
 
         if (cleanDesc.isNotEmpty()) {
             inlineTagRegex.find(cleanDesc)?.let { match ->
-                val payload = match.groupValues[1].trim().trim('"', '\'', '„', '“')
-                if (payload.isNotEmpty()) return payload.take(300)
+                val payload = cleanExtractedPayload(match.groupValues[1])
+                if (payload.isNotEmpty()) return payload
             }
         }
 
@@ -115,11 +131,12 @@ object CalendarCommandParser {
         // title without the [SlowSole] prefix (e.g. "Neuer Blitzer vor 100m für 100kmh" or
         // "Baustelle 80 für 2 km"), still accept it while ignoring all normal private appointments.
         if (cleanTitle.isNotEmpty()) {
-            val parsed = GermanRadarCommandParser.parse(cleanTitle)
+            val cleanedFallback = cleanExtractedPayload(cleanTitle)
+            val parsed = GermanRadarCommandParser.parse(cleanedFallback)
             if (parsed.isPlausibleRadarReport ||
                 (parsed.isSpeedZoneReport && parsed.speedLimitKmh != null && parsed.speedZoneKind != null)
             ) {
-                return cleanTitle.take(300)
+                return cleanedFallback
             }
         }
         return null
@@ -194,13 +211,15 @@ object CalendarCommandParser {
             "Wenn meine Anfrage Blitzer, Radar, Baustelle, Tempolimit, Schild-Korrektur, „SlowSole“ oder „lösche den letzten Blitzer“ / „Baustelle Ende“ betrifft:\n" +
             "1. Verwende AUSSCHLIESSLICH @Samsung Kalender – NIEMALS @Google Kalender!\n" +
             "2. Rufe @Samsung Kalender sofort im ersten Schritt ohne Rückfragen auf (nur Standardfelder: Titel, Datum, Uhrzeit).\n" +
-            "3. Titel: MUSS exakt mit [SlowSole] beginnen, gefolgt vom kurzen Befehl, z. B.:\n" +
-            "   - [SlowSole] Mobiler Blitzer vor 100 m für 100 km/h\n" +
-            "   - [SlowSole] Fester Blitzer hier für 50 km/h\n" +
-            "   - [SlowSole] Baustelle 80 für 2 km\n" +
-            "   - [SlowSole] Schild 70 beginnt 200 m früher\n" +
-            "   - [SlowSole] Baustelle Ende\n" +
-            "   - [SlowSole] Lösche den letzten Blitzer\n" +
+            "3. Titel MUSS exakt diese Schreibform haben:\n" +
+            "   [SlowSole] - @Samsung Kalender - <kurzer Befehl>\n" +
+            "   Beispiele:\n" +
+            "   - [SlowSole] - @Samsung Kalender - Mobiler Blitzer vor 50 m für 100 km/h\n" +
+            "   - [SlowSole] - @Samsung Kalender - Fester Blitzer hier für 50 km/h\n" +
+            "   - [SlowSole] - @Samsung Kalender - Baustelle 80 für 2 km\n" +
+            "   - [SlowSole] - @Samsung Kalender - Schild 70 beginnt 200 m früher\n" +
+            "   - [SlowSole] - @Samsung Kalender - Baustelle Ende\n" +
+            "   - [SlowSole] - @Samsung Kalender - Lösche den letzten Blitzer\n" +
             "4. Datum & Uhrzeit: IMMER übermorgen von 03:00 bis 03:05 Uhr (niemals heute).\n" +
             "5. Antworte danach ausschließlich mit: OK\n\n" +
             "FALL B – ALLE NORMALEN TERMINE (IMMER @Google Kalender):\n" +

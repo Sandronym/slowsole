@@ -131,7 +131,12 @@ object GermanRadarCommandParser {
     )
 
     private val assistantPrefixRegex = Regex(
-        """^\s*(?:hey|he|ey|ok|okay|hallo)\s+(?:google|gemini)\b[,:;.!?\s]*(?:(?:im\s+)?samsung\s+kalender\b[,:;.!?\s]*)?""",
+        """^\s*(?:hey|he|ey|ok|okay|hallo)\s+(?:google|gemini)\b[,:;.!?\s]*(?:(?:im\s+)?@?samsung\s*kalender\b[,:;.!?\-\s]*)?""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val samsungCalendarInlinePrefixRegex = Regex(
+        """^[\s\-–—:•|]*@?samsung\s*kalender[\s\-–—:•|]*""",
         RegexOption.IGNORE_CASE
     )
 
@@ -291,8 +296,10 @@ object GermanRadarCommandParser {
     ): ParsedRadarCommand {
         var text = rawTranscript.trim().lowercase(Locale.GERMAN)
         text = slowSolePrefixRegex.replace(text, "").trim()
+        text = samsungCalendarInlinePrefixRegex.replace(text, "").trim()
         text = assistantPrefixRegex.replace(text, "").trim()
         text = slowSolePrefixRegex.replace(text, "").trim()
+        text = samsungCalendarInlinePrefixRegex.replace(text, "").trim()
 
         val hasWakeOrRadarWord = isWakeWordPresent(text) ||
             text.contains("blitzer") || text.contains("ampel") || text.contains("stativ") ||

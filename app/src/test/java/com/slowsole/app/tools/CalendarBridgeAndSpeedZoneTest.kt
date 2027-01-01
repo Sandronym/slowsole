@@ -77,8 +77,22 @@ class CalendarBridgeAndSpeedZoneTest {
         assertEquals(100, formattedParsed.speedLimitKmh)
         assertEquals(RadarPlacementOffset.BehindMeters(50.0), formattedParsed.placement)
 
-        // Gemini instruction prompt must enforce dual routing (@Samsung Kalender vs @Google Kalender)
-        assertTrue(CalendarCommandParser.GEMINI_INSTRUCTIONS_PROMPT_DE.contains("@Samsung Kalender"))
+        // New [SlowSole] - @Samsung Kalender - <Befehl> format (with or without spaces around dashes)
+        assertEquals(
+            "Mobiler Blitzer vor 50 m für 100 km/h",
+            CalendarCommandParser.extractSlowSoleCommand("[SlowSole] -@Samsung kalender - Mobiler Blitzer vor 50 m für 100 km/h")
+        )
+        assertEquals(
+            "Baustelle Ende",
+            CalendarCommandParser.extractSlowSoleCommand("[SlowSole] - @Samsung Kalender - Baustelle Ende")
+        )
+        val routedParsed = GermanRadarCommandParser.parse("[SlowSole] -@Samsung kalender - Mobiler Blitzer vor 50 m für 100 km/h")
+        assertTrue(routedParsed.isPlausibleRadarReport)
+        assertEquals(100, routedParsed.speedLimitKmh)
+        assertEquals(RadarPlacementOffset.BehindMeters(50.0), routedParsed.placement)
+
+        // Gemini instruction prompt must enforce dual routing ([SlowSole] - @Samsung Kalender - ...)
+        assertTrue(CalendarCommandParser.GEMINI_INSTRUCTIONS_PROMPT_DE.contains("[SlowSole] - @Samsung Kalender -"))
         assertTrue(CalendarCommandParser.GEMINI_INSTRUCTIONS_PROMPT_DE.contains("@Google Kalender"))
         assertTrue(CalendarCommandParser.GEMINI_INSTRUCTIONS_PROMPT_DE.contains("übermorgen"))
 
