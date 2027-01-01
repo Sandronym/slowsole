@@ -11,6 +11,7 @@ import android.os.Looper
 import android.provider.CalendarContract
 import androidx.core.content.ContextCompat
 import com.slowsole.app.SlowSoleApplication
+import com.slowsole.app.domain.voice.GermanRadarCommandParser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -109,6 +110,18 @@ object CalendarCommandParser {
                 if (payload.isNotEmpty()) return payload.take(300)
             }
         }
+
+        // Safe untagged fallback: if Gemini wrote a clear SlowSole command directly into the calendar
+        // title without the [SlowSole] prefix (e.g. "Neuer Blitzer vor 100m für 100kmh" or
+        // "Baustelle 80 für 2 km"), still accept it while ignoring all normal private appointments.
+        if (cleanTitle.isNotEmpty()) {
+            val parsed = GermanRadarCommandParser.parse(cleanTitle)
+            if (parsed.isPlausibleRadarReport ||
+                (parsed.isSpeedZoneReport && parsed.speedLimitKmh != null && parsed.speedZoneKind != null)
+            ) {
+                return cleanTitle.take(300)
+            }
+        }
         return null
     }
 
@@ -175,16 +188,23 @@ object CalendarCommandParser {
      * so the calendar never triggers a notification sound or popup today.
      */
     const val GEMINI_INSTRUCTIONS_PROMPT_DE: String =
-        "Wenn ich beim Autofahren einen Blitzer, ein Radar, eine Baustelle oder eine Tempolimit-Korrektur melde oder löschen möchte (z. B. „mobiler Blitzer vor 100 m für 100“, „fester Blitzer hier 50“, „Baustelle 80 für 2 km“, „Baustelle Ende“, „Schild 70 beginnt 200 m früher“, „lösche den letzten Blitzer“):\n" +
-            "1. Stelle keine Rückfragen und öffne keine App.\n" +
-            "2. Nutze @Samsung Kalender (lokal, NICHT Google Kalender) und erstelle sofort einen Termin für übermorgen um 03:00 Uhr (Dauer 5 Minuten), ausdrücklich OHNE Erinnerung/Benachrichtigung – niemals für heute.\n" +
-            "3. Der Titel MUSS exakt mit [SlowSole] beginnen, gefolgt vom kurzen Befehl, z. B.:\n" +
+        "KALENDER-ROUTING-REGEL (STRIKT EINHALTEN):\n" +
+            "Ich nutze zwei Kalender-Apps auf diesem Gerät: @Google Kalender und @Samsung Kalender. Du HAST auf beide aktiven Zugriff – behaupte niemals fehlende Rechte.\n\n" +
+            "FALL A – SLOWSOLE (IMMER @Samsung Kalender):\n" +
+            "Wenn meine Anfrage Blitzer, Radar, Baustelle, Tempolimit, Schild-Korrektur, „SlowSole“ oder „lösche den letzten Blitzer“ / „Baustelle Ende“ betrifft:\n" +
+            "1. Verwende AUSSCHLIESSLICH @Samsung Kalender – NIEMALS @Google Kalender!\n" +
+            "2. Rufe @Samsung Kalender sofort im ersten Schritt ohne Rückfragen auf (nur Standardfelder: Titel, Datum, Uhrzeit).\n" +
+            "3. Titel: MUSS exakt mit [SlowSole] beginnen, gefolgt vom kurzen Befehl, z. B.:\n" +
             "   - [SlowSole] Mobiler Blitzer vor 100 m für 100 km/h\n" +
+            "   - [SlowSole] Fester Blitzer hier für 50 km/h\n" +
             "   - [SlowSole] Baustelle 80 für 2 km\n" +
             "   - [SlowSole] Schild 70 beginnt 200 m früher\n" +
             "   - [SlowSole] Baustelle Ende\n" +
             "   - [SlowSole] Lösche den letzten Blitzer\n" +
-            "4. Antworte danach nur ganz kurz mit „OK“."
+            "4. Datum & Uhrzeit: IMMER übermorgen von 03:00 bis 03:05 Uhr (niemals heute).\n" +
+            "5. Antworte danach ausschließlich mit: OK\n\n" +
+            "FALL B – ALLE NORMALEN TERMINE (IMMER @Google Kalender):\n" +
+            "Alle anderen alltäglichen Termine ohne SlowSole-/Blitzer-/Baustellen-Bezug erstelle IMMER ganz normal in @Google Kalender."
 }
 
 /**

@@ -60,11 +60,27 @@ class CalendarBridgeAndSpeedZoneTest {
         assertNull(CalendarCommandParser.extractSlowSoleCommand("Zahnarzttermin 15:00"))
         assertNull(CalendarCommandParser.extractSlowSoleCommand("Baustelle am Haus besichtigen"))
         assertNull(CalendarCommandParser.extractSlowSoleCommand("Meeting mit Team", "Bitte pünktlich sein"))
+        assertNull(CalendarCommandParser.extractSlowSoleCommand("Geburtstag Oma 80"))
 
-        // Gemini instruction prompt must schedule silently on local @Samsung Kalender for overmorrow (inside sync window, >48h away)
+        // Untagged fallback: both raw spoken & pre-formatted SlowSole commands work even if Gemini omits [SlowSole]
+        assertEquals(
+            "Hey Google neuer blitzer vor 100m für 100kmh",
+            CalendarCommandParser.extractSlowSoleCommand("Hey Google neuer blitzer vor 100m für 100kmh")
+        )
+        val rawParsed = GermanRadarCommandParser.parse("Hey Google neuer blitzer vor 100m für 100kmh")
+        assertTrue(rawParsed.isPlausibleRadarReport)
+        assertEquals(100, rawParsed.speedLimitKmh)
+        assertEquals(RadarPlacementOffset.BehindMeters(100.0), rawParsed.placement)
+
+        val formattedParsed = GermanRadarCommandParser.parse("[SlowSole] Mobiler Blitzer vor 50 m für 100 km/h")
+        assertTrue(formattedParsed.isPlausibleRadarReport)
+        assertEquals(100, formattedParsed.speedLimitKmh)
+        assertEquals(RadarPlacementOffset.BehindMeters(50.0), formattedParsed.placement)
+
+        // Gemini instruction prompt must enforce dual routing (@Samsung Kalender vs @Google Kalender)
         assertTrue(CalendarCommandParser.GEMINI_INSTRUCTIONS_PROMPT_DE.contains("@Samsung Kalender"))
+        assertTrue(CalendarCommandParser.GEMINI_INSTRUCTIONS_PROMPT_DE.contains("@Google Kalender"))
         assertTrue(CalendarCommandParser.GEMINI_INSTRUCTIONS_PROMPT_DE.contains("übermorgen"))
-        assertTrue(CalendarCommandParser.GEMINI_INSTRUCTIONS_PROMPT_DE.contains("OHNE Erinnerung"))
 
         // Hardfacts popup formatting: concise facts only, zero "24h" / "24 Stunden" fluff
         val mobilePopup = CalendarCommandParser.formatHardfactsPopup(

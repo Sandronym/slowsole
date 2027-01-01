@@ -126,7 +126,12 @@ data class ParsedRadarCommand(
 object GermanRadarCommandParser {
 
     private val slowSolePrefixRegex = Regex(
-        """^\s*(?:\[\s*slowsole\s*\]|slowsole\s*[:\-–—]?)\s*""",
+        """^\s*(?:\[\s*slow\s*sole\s*\]|slow\s*sole\s*[:\-–—]?)\s*""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val assistantPrefixRegex = Regex(
+        """^\s*(?:hey|he|ey|ok|okay|hallo)\s+(?:google|gemini)\b[,:;.!?\s]*(?:(?:im\s+)?samsung\s+kalender\b[,:;.!?\s]*)?""",
         RegexOption.IGNORE_CASE
     )
 
@@ -285,6 +290,8 @@ object GermanRadarCommandParser {
         defaultType: RadarType = RadarType.MOBILE
     ): ParsedRadarCommand {
         var text = rawTranscript.trim().lowercase(Locale.GERMAN)
+        text = slowSolePrefixRegex.replace(text, "").trim()
+        text = assistantPrefixRegex.replace(text, "").trim()
         text = slowSolePrefixRegex.replace(text, "").trim()
 
         val hasWakeOrRadarWord = isWakeWordPresent(text) ||
