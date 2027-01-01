@@ -65,6 +65,8 @@ import com.slowsole.app.ui.theme.RgbPart
 import com.slowsole.app.ui.theme.ThemeField
 import com.slowsole.app.ui.theme.rgbField
 import com.slowsole.app.ui.theme.slowSoleColors
+import com.slowsole.app.ui.theme.slowGlass
+import com.slowsole.app.ui.theme.SlowForestGreen
 import com.slowsole.app.ui.util.PermissionAndSystemHelper
 
 private enum class RadarFilter(val labelDe: String) {
@@ -185,9 +187,10 @@ fun RadarListScreen(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .slowGlass(RoundedCornerShape(18.dp), accent = SlowForestGreen)
                     .rgbField(ThemeField.SURFACE, RgbPart.BACKGROUND),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = colors.surface)
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = colors.surface.copy(alpha = 0.74f))
             ) {
                 Column(
                     modifier = Modifier.padding(14.dp),

@@ -10,6 +10,7 @@ import com.slowsole.app.data.db.TileCacheEntity
 import com.slowsole.app.data.hausmeister.HausmeisterEntry
 import com.slowsole.app.data.hausmeister.HausmeisterStore
 import com.slowsole.app.data.repository.OsmCacheStatus
+import com.slowsole.app.data.settings.BackroomAuthStore
 import com.slowsole.app.data.settings.AudioOutputMode
 import com.slowsole.app.data.settings.ThemeMode
 import com.slowsole.app.data.settings.UserSettings
@@ -42,8 +43,10 @@ import kotlinx.coroutines.launch
 class SlowSoleViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application as SlowSoleApplication
-    val hausmeisterStore = HausmeisterStore(application)
+    private val backroomAuthStore = BackroomAuthStore(application)
+    val hausmeisterStore = app.hausmeisterStore
     val hausmeisterEntries: StateFlow<List<HausmeisterEntry>> = hausmeisterStore.entries
+    val hausmeisterTroubleCount: StateFlow<Int> = hausmeisterStore.troublesCount
 
     val settings: StateFlow<UserSettings> = app.settingsRepository.settingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, UserSettings())
@@ -334,12 +337,20 @@ class SlowSoleViewModel(application: Application) : AndroidViewModel(application
     fun setOsmSignature(sig: String) = viewModelScope.launch { app.settingsRepository.setOsmContributorSignature(sig) }
     fun setShowDemoTab(enabled: Boolean) = viewModelScope.launch { app.settingsRepository.setShowDemoTab(enabled) }
     fun setHausmeisterEnabled(enabled: Boolean) = viewModelScope.launch { app.settingsRepository.setHausmeisterEnabled(enabled) }
+    fun verifyBackroomLogin(username: String, password: String): Boolean = backroomAuthStore.verify(username, password)
+    fun updateBackroomPassword(password: String): Boolean {
+        val updated = backroomAuthStore.updatePassword(password)
+        _snackbarMessage.value = if (updated) "Backroom-Passwort geändert" else "Das Passwort muss mindestens vier Zeichen haben"
+        return updated
+    }
     fun addHausmeisterNote(screen: String, text: String, attachments: List<String> = emptyList()) = viewModelScope.launch { hausmeisterStore.add(screen, text, attachments) }
     fun updateHausmeisterNote(id: Long, text: String) = viewModelScope.launch { hausmeisterStore.update(id, text) }
     fun deleteHausmeisterNote(id: Long) = viewModelScope.launch { hausmeisterStore.delete(id) }
     fun clearHausmeister(clearNotes: Boolean, clearScreenshots: Boolean, clearTroubles: Boolean) = viewModelScope.launch { hausmeisterStore.clear(clearNotes, clearScreenshots, clearTroubles) }
-    fun exportHausmeisterZip(): java.io.File = hausmeisterStore.exportZip()
-    suspend fun importHausmeisterScreenshot(stream: java.io.InputStream): String? = hausmeisterStore.importScreenshot(stream)
+    fun clearTroubles() = viewModelScope.launch { hausmeisterStore.clear(clearNotes = false, clearScreenshots = false, clearTroubles = true) }
+    suspend fun exportHausmeisterZip(): java.io.File = hausmeisterStore.exportZip()
+    suspend fun importHausmeisterScreenshot(stream: java.io.InputStream, extension: String): String? = hausmeisterStore.importScreenshot(stream, extension)
+    fun hausmeisterTroublesText(): String = hausmeisterStore.troublesText()
     fun setRgbModeEnabled(enabled: Boolean) = viewModelScope.launch { app.settingsRepository.setRgbModeEnabled(enabled) }
 
     fun setThemePalettes(config: ThemePaletteConfig) = viewModelScope.launch {

@@ -238,7 +238,7 @@ data class ThemePaletteConfig(
             CuratedRgbTheme(
                 id = "default",
                 nameDe = "Standard",
-                previewColor = Color(hslToArgb(24f, 0.92f, 0.52f)),
+                previewColor = Color(hslToArgb(43f, 0.55f, 0.66f)),
                 config = defaultFor(dark)
             ),
             CuratedRgbTheme(
@@ -392,13 +392,13 @@ private fun SignPartColor.toJson(): JSONObject = JSONObject().apply {
 fun ThemeField.defaultPalette(dark: Boolean): HuePalette {
     if (dark) {
         return when (this) {
-            ThemeField.BACKGROUND -> hue(220f, bg = .28f to .055f, border = .28f to .25f, text = .24f to .94f, icon = .22f to .78f)
-            ThemeField.SURFACE -> hue(222f, bg = .36f to .085f, border = .27f to .24f, text = .22f to .94f, icon = .22f to .70f)
-            ThemeField.PRIMARY -> hue(24f, bg = .92f to .52f, border = .85f to .62f, text = .55f to .08f, icon = .55f to .08f)
-            ThemeField.SECONDARY -> hue(199f, bg = .90f to .58f, border = .85f to .68f, text = .60f to .08f, icon = .60f to .08f)
-            ThemeField.NEUTRAL -> hue(216f, bg = .32f to .20f, border = .28f to .34f, text = .25f to .88f, icon = .25f to .75f)
-            ThemeField.INACTIVE -> hue(215f, bg = .18f to .16f, border = .20f to .26f, text = .15f to .52f, icon = .15f to .48f)
-            ThemeField.OK -> hue(142f, bg = .72f to .42f, border = .60f to .50f, text = .50f to .78f, icon = .55f to .72f)
+            ThemeField.BACKGROUND -> hue(145f, bg = .22f to .055f, border = .18f to .23f, text = .12f to .94f, icon = .20f to .78f)
+            ThemeField.SURFACE -> hue(145f, bg = .26f to .095f, border = .20f to .27f, text = .14f to .94f, icon = .22f to .75f)
+            ThemeField.PRIMARY -> hue(43f, bg = .55f to .66f, border = .58f to .76f, text = .32f to .12f, icon = .30f to .12f)
+            ThemeField.SECONDARY -> hue(145f, bg = .30f to .39f, border = .32f to .53f, text = .18f to .95f, icon = .24f to .91f)
+            ThemeField.NEUTRAL -> hue(145f, bg = .24f to .17f, border = .22f to .32f, text = .18f to .89f, icon = .22f to .78f)
+            ThemeField.INACTIVE -> hue(145f, bg = .12f to .15f, border = .14f to .25f, text = .10f to .58f, icon = .12f to .53f)
+            ThemeField.OK -> hue(143f, bg = .36f to .39f, border = .35f to .50f, text = .18f to .94f, icon = .24f to .86f)
             ThemeField.WARNING -> hue(38f, bg = .93f to .50f, border = .90f to .58f, text = .60f to .82f, icon = .65f to .78f)
             ThemeField.ALERT -> hue(0f, bg = .84f to .58f, border = .80f to .65f, text = .60f to .86f, icon = .60f to .84f)
             ThemeField.INFO -> hue(199f, bg = .92f to .58f, border = .85f to .68f, text = .60f to .86f, icon = .60f to .82f)
@@ -406,13 +406,13 @@ fun ThemeField.defaultPalette(dark: Boolean): HuePalette {
         }
     }
     return when (this) {
-        ThemeField.BACKGROUND -> hue(210f, bg = .45f to .97f, border = .25f to .76f, text = .35f to .12f, icon = .35f to .32f)
-        ThemeField.SURFACE -> hue(220f, bg = .20f to .99f, border = .25f to .82f, text = .32f to .10f, icon = .30f to .35f)
-        ThemeField.PRIMARY -> hue(24f, bg = .94f to .45f, border = .85f to .40f, text = .90f to .98f, icon = .90f to .98f)
-        ThemeField.SECONDARY -> hue(199f, bg = .90f to .42f, border = .80f to .45f, text = .80f to .98f, icon = .80f to .98f)
-        ThemeField.NEUTRAL -> hue(215f, bg = .35f to .90f, border = .25f to .78f, text = .25f to .25f, icon = .30f to .35f)
-        ThemeField.INACTIVE -> hue(215f, bg = .15f to .85f, border = .15f to .72f, text = .15f to .52f, icon = .20f to .52f)
-        ThemeField.OK -> hue(142f, bg = .72f to .36f, border = .60f to .40f, text = .60f to .25f, icon = .60f to .30f)
+        ThemeField.BACKGROUND -> hue(145f, bg = .18f to .965f, border = .22f to .79f, text = .20f to .12f, icon = .22f to .30f)
+        ThemeField.SURFACE -> hue(145f, bg = .12f to .985f, border = .20f to .85f, text = .18f to .10f, icon = .20f to .30f)
+        ThemeField.PRIMARY -> hue(43f, bg = .52f to .42f, border = .50f to .38f, text = .20f to .98f, icon = .18f to .98f)
+        ThemeField.SECONDARY -> hue(145f, bg = .32f to .38f, border = .36f to .34f, text = .18f to .98f, icon = .20f to .94f)
+        ThemeField.NEUTRAL -> hue(145f, bg = .15f to .91f, border = .19f to .79f, text = .20f to .20f, icon = .22f to .30f)
+        ThemeField.INACTIVE -> hue(145f, bg = .08f to .86f, border = .12f to .74f, text = .10f to .47f, icon = .12f to .45f)
+        ThemeField.OK -> hue(143f, bg = .42f to .37f, border = .38f to .42f, text = .28f to .22f, icon = .28f to .26f)
         ThemeField.WARNING -> hue(38f, bg = .95f to .42f, border = .85f to .45f, text = .60f to .35f, icon = .60f to .40f)
         ThemeField.ALERT -> hue(0f, bg = .78f to .47f, border = .75f to .50f, text = .70f to .35f, icon = .70f to .40f)
         ThemeField.INFO -> hue(199f, bg = .90f to .42f, border = .80f to .45f, text = .60f to .30f, icon = .60f to .35f)

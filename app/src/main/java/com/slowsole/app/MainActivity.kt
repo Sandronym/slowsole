@@ -3,6 +3,7 @@ package com.slowsole.app
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.lifecycle.lifecycleScope
 import androidx.activity.enableEdgeToEdge
@@ -21,9 +22,6 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.SnackbarHost
@@ -40,6 +38,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,6 +53,11 @@ import com.slowsole.app.ui.screens.RgbFieldPickerSheet
 import com.slowsole.app.ui.screens.RgbStudioTopBar
 import com.slowsole.app.ui.screens.SettingsScreen
 import com.slowsole.app.ui.screens.HausmeisterScreen
+import com.slowsole.app.ui.screens.BackroomScreen
+import com.slowsole.app.ui.screens.BackroomLoginDialog
+import com.slowsole.app.ui.theme.SlowSoleTopBar
+import com.slowsole.app.ui.theme.SlowSoleBottomBar
+import com.slowsole.app.ui.theme.slowGlass
 import com.slowsole.app.ui.theme.LocalRgbPageKey
 import com.slowsole.app.ui.theme.LocalRgbRegistry
 import com.slowsole.app.ui.theme.RgbFieldRegistry
@@ -68,7 +72,7 @@ import com.slowsole.app.ui.theme.slowSoleColors
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
-private enum class SlowSoleTab(val labelDe: String, val icon: ImageVector) {
+enum class SlowSoleTab(val labelDe: String, val icon: ImageVector) {
     COCKPIT("Cockpit", Icons.Default.Speed),
     DEMO("Demo", Icons.Default.DirectionsCar),
     RADARS("Radare", Icons.Default.Radar),
@@ -141,6 +145,7 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
     val speedZones by viewModel.speedZones.collectAsStateWithLifecycle()
     val calendarBridgeStatus by viewModel.calendarBridgeStatus.collectAsStateWithLifecycle()
     val hausmeisterEntries by viewModel.hausmeisterEntries.collectAsStateWithLifecycle()
+    val hausmeisterTroubleCount by viewModel.hausmeisterTroubleCount.collectAsStateWithLifecycle()
     val cachedTiles by viewModel.cachedTiles.collectAsStateWithLifecycle()
     val permissions by viewModel.permissions.collectAsStateWithLifecycle()
     val pairedDevices by viewModel.pairedDevices.collectAsStateWithLifecycle()
@@ -151,6 +156,8 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
     }
     var selectedTab by rememberSaveable { mutableStateOf(SlowSoleTab.COCKPIT) }
     var hausmeisterOpen by rememberSaveable { mutableStateOf(false) }
+    var backroomOpen by rememberSaveable { mutableStateOf(false) }
+    var backroomLoginOpen by rememberSaveable { mutableStateOf(false) }
     val pagerState = rememberPagerState(pageCount = { visibleTabs.size })
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -205,6 +212,22 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
         viewModel.clearSnackbar()
     }
 
+    fun openSettings() {
+        backroomOpen = false
+        hausmeisterOpen = false
+        selectedTab = SlowSoleTab.SETTINGS
+        val index = visibleTabs.indexOf(SlowSoleTab.SETTINGS)
+        if (index >= 0) scope.launch { pagerState.animateScrollToPage(index) }
+    }
+
+    BackHandler(enabled = backroomLoginOpen || backroomOpen || hausmeisterOpen) {
+        when {
+            backroomLoginOpen -> backroomLoginOpen = false
+            hausmeisterOpen -> hausmeisterOpen = false
+            else -> backroomOpen = false
+        }
+    }
+
     fun pushRgbUndoSnapshot() {
         if (rgbUndoStack.size >= 25) rgbUndoStack.removeAt(0)
         rgbUndoStack.add(effectivePalette)
@@ -223,51 +246,34 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
                     containerColor = colors.background,
                     contentColor = colors.onBackground,
                     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                    topBar = {
+                        if (!hausmeisterOpen) {
+                            SlowSoleTopBar(
+                                title = if (backroomOpen) "BACKROOM // SERVICE" else selectedTab.labelDe,
+                                backroom = backroomOpen,
+                                onHome = {
+                                    if (backroomOpen) backroomOpen = false
+                                    else {
+                                        selectedTab = SlowSoleTab.COCKPIT
+                                        scope.launch { pagerState.animateScrollToPage(visibleTabs.indexOf(SlowSoleTab.COCKPIT).coerceAtLeast(0)) }
+                                    }
+                                },
+                                onOpenBackroom = { backroomOpen = false; hausmeisterOpen = false; backroomLoginOpen = true },
+                                onOpenSettings = ::openSettings
+                            )
+                        }
+                    },
                     bottomBar = {
-                        NavigationBar(
-                            containerColor = colors.palette.color(ThemeField.NEUTRAL, RgbPart.BACKGROUND),
-                            contentColor = colors.palette.color(ThemeField.NEUTRAL, RgbPart.TEXT),
-                            modifier = Modifier.rgbField(ThemeField.NEUTRAL, RgbPart.BACKGROUND)
-                        ) {
-                            visibleTabs.forEachIndexed { index, tab ->
-                                val selected = selectedTab == tab
-                                val tabField = if (selected) ThemeField.PRIMARY else ThemeField.NEUTRAL
-                                val iconColor = colors.palette.color(tabField, RgbPart.ICON)
-                                val textColor = colors.palette.color(tabField, RgbPart.TEXT)
-                                NavigationBarItem(
-                                    modifier = Modifier.rgbField(tabField, RgbPart.BACKGROUND),
-                                    selected = selected,
-                                    onClick = {
-                                        selectedTab = tab
-                                        scope.launch {
-                                            pagerState.animateScrollToPage(index)
-                                        }
-                                    },
-                                    icon = {
-                                        Icon(
-                                            tab.icon,
-                                            contentDescription = tab.labelDe,
-                                            tint = iconColor,
-                                            modifier = Modifier.rgbField(tabField, RgbPart.ICON)
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            tab.labelDe,
-                                            color = textColor,
-                                            maxLines = 1,
-                                            modifier = Modifier.rgbField(tabField, RgbPart.TEXT)
-                                        )
-                                    },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = iconColor,
-                                        selectedTextColor = textColor,
-                                        indicatorColor = colors.palette.color(ThemeField.PRIMARY, RgbPart.BACKGROUND),
-                                        unselectedIconColor = iconColor,
-                                        unselectedTextColor = textColor
-                                    )
-                                )
-                            }
+                        if (!backroomOpen && !hausmeisterOpen) {
+                            SlowSoleBottomBar(
+                                tabs = visibleTabs,
+                                selectedTab = selectedTab,
+                                onSelect = { tab ->
+                                    selectedTab = tab
+                                    val index = visibleTabs.indexOf(tab)
+                                    if (index >= 0) scope.launch { pagerState.animateScrollToPage(index) }
+                                }
+                            )
                         }
                     }
                 ) { innerPadding ->
@@ -373,22 +379,69 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
                     }
                 }
 
-                if (settings.hausmeisterEnabled && !hausmeisterOpen) {
-                    androidx.compose.foundation.layout.Box(modifier = Modifier.align(androidx.compose.ui.Alignment.BottomEnd).padding(end = 18.dp, bottom = 18.dp)) {
-                        FloatingActionButton(onClick = { hausmeisterOpen = true }) { Icon(Icons.Default.Build, contentDescription = "Hausmeister") }
+                if (backroomOpen) {
+                    Box(modifier = Modifier.fillMaxSize().background(colors.background)) {
+                        BackroomScreen(
+                            settings = settings,
+                            permissions = permissions,
+                            drivingState = drivingState,
+                            osmStatus = osmCacheStatus,
+                            calendarStatus = calendarBridgeStatus,
+                            radarCount = cameras.size,
+                            zoneCount = speedZones.size,
+                            tileCount = cachedTiles.size,
+                            noteCount = hausmeisterEntries.size,
+                            troubleCount = hausmeisterTroubleCount,
+                            onSetHausmeisterEnabled = { viewModel.setHausmeisterEnabled(it) },
+                            onSetDemoVisible = { viewModel.setShowDemoTab(it) },
+                            onSetCalendarEnabled = { viewModel.setCalendarBridgeEnabled(it) },
+                            onSetOsmFetchEnabled = { viewModel.setAutoFetchOsm(it) },
+                            onSetOsmSubmissions = { viewModel.setAllowOsmSubmissions(it) },
+                            onUpdateBackroomPassword = { viewModel.updateBackroomPassword(it) },
+                            onRefreshPermissions = { viewModel.refreshPermissionsAndBluetooth() },
+                            onScanCalendar = { viewModel.scanCalendarBridgeNow() },
+                            onRefreshOsm = { viewModel.refreshOsmAroundCurrentPosition() },
+                            onClearOsmCache = { viewModel.clearOsmCache() },
+                            onClearTroubles = { viewModel.clearTroubles() },
+                            onPrepareHausmeisterZip = { viewModel.exportHausmeisterZip() },
+                            onClose = { backroomOpen = false }
+                        )
+                    }
+                }
+
+                if (settings.hausmeisterEnabled && !hausmeisterOpen && !backroomOpen) {
+                    androidx.compose.foundation.layout.Box(modifier = Modifier.align(androidx.compose.ui.Alignment.BottomEnd).padding(end = 16.dp, bottom = 92.dp).slowGlass(androidx.compose.foundation.shape.RoundedCornerShape(50), accent = colors.primary, elevated = true)) {
+                        FloatingActionButton(onClick = { hausmeisterOpen = true }, containerColor = Color.Transparent, contentColor = colors.primary) { Icon(Icons.Default.Build, contentDescription = "Hausmeister") }
                     }
                 }
                 if (hausmeisterOpen) {
                     Box(modifier = Modifier.fillMaxSize().background(colors.background)) {
-                        HausmeisterScreen(originScreen = selectedTab.labelDe, entries = hausmeisterEntries,
+                        HausmeisterScreen(
+                            originScreen = selectedTab.labelDe,
+                            entries = hausmeisterEntries,
+                            troublesText = viewModel.hausmeisterTroublesText(),
+                            troublesCount = hausmeisterTroubleCount,
                             onAdd = { screen, text, attachments -> viewModel.addHausmeisterNote(screen, text, attachments) },
-                            onImportScreenshot = { viewModel.importHausmeisterScreenshot(it) }, onDelete = { viewModel.deleteHausmeisterNote(it) },
-                            onExport = { viewModel.exportHausmeisterZip() }, onBack = { hausmeisterOpen = false })
+                            onImportScreenshot = { stream, extension -> viewModel.importHausmeisterScreenshot(stream, extension) },
+                            onUpdate = { id, text -> viewModel.updateHausmeisterNote(id, text) },
+                            onDelete = { viewModel.deleteHausmeisterNote(it) },
+                            onClear = { notes, screenshots, troubles -> viewModel.clearHausmeister(notes, screenshots, troubles) },
+                            onExport = { viewModel.exportHausmeisterZip() },
+                            onBack = { hausmeisterOpen = false }
+                        )
                     }
                 }
 
                 // Pulsing highlight around all visible elements belonging to the currently edited field/group
-                if (settings.rgbModeEnabled) {
+                if (backroomLoginOpen) {
+                    BackroomLoginDialog(
+                        onVerify = { username, password -> viewModel.verifyBackroomLogin(username, password) },
+                        onAuthenticated = { backroomLoginOpen = false; backroomOpen = true },
+                        onDismiss = { backroomLoginOpen = false }
+                    )
+                }
+
+                if (settings.rgbModeEnabled && !backroomOpen && !hausmeisterOpen) {
                     RgbHighlightOverlay(
                         selectedField = rgbTarget?.field,
                         config = effectivePalette
@@ -398,7 +451,7 @@ private fun SlowSoleAppRoot(viewModel: SlowSoleViewModel) {
                 // Always active in RGB mode (even while the docked editor is open!) so tapping any other
                 // visible element switches the editor directly to it without closing/reopening.
                 RgbTouchOverlay(
-                    enabled = settings.rgbModeEnabled && !showRgbPicker,
+                    enabled = settings.rgbModeEnabled && !showRgbPicker && !backroomOpen && !hausmeisterOpen,
                     onFieldTap = { hit ->
                         rgbTarget = RgbEditorTarget(
                             field = hit.field,
